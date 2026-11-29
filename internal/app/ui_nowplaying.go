@@ -34,18 +34,15 @@ func (a *app) npTabs() []npTab {
 		if a.captionsShown() {
 			tabs = append(tabs, npTab{paneCaptions, "字幕"})
 		}
-		return append(tabs, npTab{paneQueue, "播放列表"}, npTab{paneComments, "评论"})
+		return append(tabs, npTab{paneQueue, "播放列表"})
 	}
-	return []npTab{{paneLyrics, "歌词"}, {paneStage, "律动"}, {paneAnalysis, "分析"}, {paneQueue, "播放列表"}, {paneWall, "选歌"}, {paneComments, "评论"}}
+	// The comments are not a tab: the bubble by the heart opens them.
+	return []npTab{{paneLyrics, "歌词"}, {paneStage, "律动"}, {paneAnalysis, "分析"}, {paneQueue, "播放列表"}, {paneWall, "选歌"}}
 }
 
 func (a *app) paneTabs(c *ui.Context) {
 	for _, t := range a.npTabs() {
-		label := t.label
-		if t.pane == paneComments {
-			label = a.commentsTab()
-		}
-		a.paneTab(c, t.pane, label)
+		a.paneTab(c, t.pane, t.label)
 	}
 }
 
@@ -106,6 +103,13 @@ func (a *app) radioChip(c *ui.Context, name string) {
 	}
 }
 
+// npBusy reports whether something in Now Playing is in use: the settings,
+// a menu or a popover open, the floating queue, or the progress held.
+func (a *app) npBusy() bool {
+	return a.settingsOpen || a.stageStyleOpen || a.lyricsSizeOpen ||
+		a.queueOpen || a.npScrub.Held || a.npScrub.Active
+}
+
 func (a *app) paneTab(c *ui.Context, i int, label string) {
 	b := ui.ButtonBase(c.Key(i)).Padding(6, 14).Radius(999).FocusRing(false).Label(label)
 	bg, fg := ui.Transparent, white.Alpha(0.55)
@@ -125,17 +129,7 @@ func (a *app) paneTab(c *ui.Context, i int, label string) {
 	b.Background(b.AnimateColor("bg", bg, motion))
 	fg = b.AnimateColor("fg", fg, motion)
 	b.Children(func() {
-		if i != paneComments {
-			ui.Text(c, label).FontSize(13).FontWeight(600).TextColor(fg)
-			return
-		}
-		// The count rolls as it changes, from one song's to the next.
-		n, text := a.commentCount(), ""
-		if n > 0 {
-			text = " " + count(n)
-		}
-		ui.Text(c, "评论").FontSize(13).FontWeight(600).TextColor(fg)
-		rollCount(c, &a.tabCount, n, text, fg)
+		ui.Text(c, label).FontSize(13).FontWeight(600).TextColor(fg)
 	})
 	if b.Clicked() {
 		a.choosePane(i)

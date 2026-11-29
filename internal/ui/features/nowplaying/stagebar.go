@@ -11,13 +11,13 @@ import (
 )
 
 // stageBar is the slim bar along the foot of the stage: what plays, where
-// it is, and the controls.
-func stageBar(c *ui.Context, d Deps, tr *qqmusic.Track, coverArt *art.Artwork, accent ui.Color) {
+// it is, and the controls. Calm, the controls fade, the progress stays.
+func stageBar(c *ui.Context, d Deps, tr *qqmusic.Track, coverArt *art.Artwork, accent ui.Color, calm float32) {
 	pl := d.Player
 	m := d.Motion
 	ui.Column(c).Padding(0, 48, 28, 48).Gap(10).Children(func() {
 		m.Rise(transport.Scrubber(c.Key("stage-scrub"), pl, d.Settings.ProgressEffectMode(), d.NpScrub, white.Alpha(0.18), white.Alpha(0.9), 14, accent.Mix(white, 0.35)), 2)
-		ui.Row(c).Gap(14).AlignItems(ui.Center).Children(func() {
+		Fade(ui.Row(c).Gap(14).AlignItems(ui.Center), CalmFade(calm)).Children(func() {
 			ui.Row(c).Grow(1).Basis(0).MinWidth(0).Gap(12).AlignItems(ui.Center).Children(func() {
 				if bmp := appui.Bitmap(coverArt); bmp != nil {
 					cov := m.Morph(c, ui.Box(c.Key(tr.ID)).Size(44, 44))

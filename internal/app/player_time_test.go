@@ -17,6 +17,8 @@ func TestNowPlayingTimesWithoutInput(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			a := newTestApp()
 			a.settings = defaultSettings()
+			// The times are what this checks; calm would fold them away.
+			a.settings.NpCalm = false
 			a.settings.SetProgressEffect(progressStandard)
 			a.pl.Cue([]qqmusic.Track{{ID: 7, Name: "测试歌曲", Duration: 200000}})
 			a.pl.SetLyrics(nil)

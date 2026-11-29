@@ -132,6 +132,8 @@ type Settings struct {
 	// listener has turned that light up, 0.5 as it was tuned.
 	NpLight   bool    `json:"npLight"`
 	GlowLevel float64 `json:"glowLevel"`
+	// NpCalm fades Now Playing's controls while it is left alone.
+	NpCalm bool `json:"npCalm"`
 
 	// CoverQuality is the size of the cover Now Playing shows: empty for the
 	// cover itself, else the thumbnail size in pixels.
@@ -143,7 +145,7 @@ type Settings struct {
 
 // Default returns the choices of a first launch.
 func Default() Settings {
-	return Settings{NotchActivity: true, Quality: "exhigh", Appearance: "system", SidebarMaterial: "acrylic", LiquidGlass: true, GlassClear: 0.6, GlassBend: 0.3, GlassPanels: true, NpLight: true, GlowLevel: 0.5, Volume: 0.8, PlaybackFade: true, Normalize: true, AppIcon: "dock-and-menubar", CacheMB: 2048, Captions: true}
+	return Settings{NotchActivity: true, Quality: "exhigh", Appearance: "system", SidebarMaterial: "acrylic", LiquidGlass: true, GlassClear: 0.6, GlassBend: 0.3, GlassPanels: true, NpLight: true, NpCalm: true, GlowLevel: 0.5, Volume: 0.8, PlaybackFade: true, Normalize: true, AppIcon: "dock-and-menubar", CacheMB: 2048, Captions: true}
 }
 
 const (

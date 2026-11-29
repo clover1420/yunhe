@@ -70,7 +70,8 @@ func pullTransition(t *testing.T, dy float32, steps int, rest time.Duration) (*a
 	if !ok {
 		t.Fatal("Now Playing did not show its cover")
 	}
-	x, y := float32(450), float32(300)
+	// The gap between the cover's column and the pane, as the layout sets it.
+	x, y := float32(500), float32(300)
 	tt.Press(x, y)
 	for i := 1; i <= steps; i++ {
 		tt.Advance(16 * time.Millisecond)

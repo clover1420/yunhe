@@ -152,11 +152,16 @@ func TrackRows(c *ui.Context, d ListDeps, key any, state *ListState, tracks []qq
 					if len(tr.Alias) > 0 {
 						spans = append(spans, ui.Span{Text: "（" + tr.Alias[0] + "）", Color: p.Faint})
 					}
-					ui.RichText(c, spans...).FontSize(14).SingleLine()
 					ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-						if !tr.Playable() {
-							ui.Text(c, "VIP").FontSize(9).FontWeight(800).TextColor(p.Accent).Padding(0, 4).Radius(3).Border(1, p.Accent.Alpha(0.6))
+						ui.RichText(c, spans...).FontSize(14).SingleLine().Shrink(1).MinWidth(0)
+						if tr.VIP() {
+							// QQ Music's green vinyl badge: a green-bordered
+							// plate with "VIP" in the same green.
+							ui.Text(c, "VIP").FontSize(9).FontWeight(800).LetterSpacing(0.2).LineHeight(1.25).
+								TextColor(ui.Hex("#31c27c")).Border(1, ui.Hex("#31c27c")).Padding(1, 4.5).Radius(4).Shrink(0).SingleLine()
 						}
+					})
+					ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 						d.ArtistLinks(c, tr, p.Muted, p.Text).FontSize(12.5).SingleLine().Shrink(1).MinWidth(0)
 						if tr.Reason != "" {
 							ui.Text(c, tr.Reason).FontSize(10.5).FontWeight(600).TextColor(p.Accent).Padding(1, 6).Radius(999).Background(p.Accent.Alpha(0.1)).SingleLine()

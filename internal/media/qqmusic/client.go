@@ -1,4 +1,4 @@
-﻿package qqmusic
+package qqmusic
 
 import (
 	"bytes"
@@ -376,6 +376,13 @@ func parseTrack(o object) Track {
 		o = nested
 	}
 	t := Track{ID: number(o, "id", "songid", "songId"), MID: text(o, "mid", "songmid", "songMid"), Name: text(o, "title", "name", "songname", "songName"), Duration: number(o, "interval") * 1000}
+	t.Fee = int(number(o, "fee"))
+	if raw := o["pay"]; len(raw) > 0 {
+		var pay *Pay
+		if json.Unmarshal(raw, &pay) == nil {
+			t.Pay = pay
+		}
+	}
 	if raw := o["volume"]; len(raw) > 0 {
 		var volume *Loudness
 		if json.Unmarshal(raw, &volume) == nil && volume != nil && volume.Peak >= 0 {

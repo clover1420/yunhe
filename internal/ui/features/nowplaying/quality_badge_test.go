@@ -11,13 +11,24 @@ import (
 func TestQualityBadgeUsesActualStreamLevel(t *testing.T) {
 	st := &qqmusic.Stream{}
 	tt := ui.NewTester(func(c *ui.Context) { qualityBadge(c, st) }, 200, 80)
-	for _, level := range []string{"hires", "lossless", "standard"} {
+	for level, label := range map[string]string{
+		"standard": "标准",
+		"higher":   "较高",
+		"exhigh":   "极高",
+		"lossless": "无损",
+		"hires":    "Hi-Res",
+	} {
 		st.Level = level
 		tt.Frame()
-		_, hiRes := tt.Find("Hi-Res")
-		_, lossless := tt.Find("无损")
-		if hiRes != (level == "hires") || lossless != (level == "lossless") {
-			t.Fatalf("incorrect badge for %s", level)
+		if _, ok := tt.Find(label); !ok {
+			t.Fatalf("missing %s badge for %s", label, level)
+		}
+	}
+	st.Level = ""
+	tt.Frame()
+	for _, label := range []string{"标准", "较高", "极高", "无损", "Hi-Res"} {
+		if _, ok := tt.Find(label); ok {
+			t.Fatalf("showed %s badge for an unknown level", label)
 		}
 	}
 }

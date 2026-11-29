@@ -17,6 +17,9 @@ import (
 
 func lyricSizeTestApp() *app {
 	a := playerHoverApp()
+	// These tests read the lyrics' place across many frames; calming would
+	// fold the column under them.
+	a.settings.NpCalm = false
 	a.pl.SetLyrics(lyrics.Build("[00:01.00]还没好好地感受\n[00:20.00]雪花绽放的气候\n[00:40.00]我们一起颤抖会更明白什么是温柔", "[00:01.00]Before we could feel it all\n[00:20.00]The season when snowflakes bloom\n[00:40.00]We shiver together and begin to understand what tenderness means", ""))
 	a.comments = commentState{track: a.pl.Current().ID, loaded: true}
 	a.nowPlaying, a.npPane = true, paneLyrics
@@ -31,7 +34,7 @@ func lyricSizeTester(a *app, w, h int) *ui.Tester {
 	return tt
 }
 
-// Dragging and keyboard-adjusting the lyric size immediately resizes the lyrics, persists the choice, and leaves playback alone.
+// The size buttons resize the lyrics at once, persist the choice, and leave playback alone.
 func TestNowPlayingLyricSizeInput(t *testing.T) {
 	a := lyricSizeTestApp()
 	a.settings.Path = filepath.Join(t.TempDir(), "settings.json")
@@ -40,31 +43,20 @@ func TestNowPlayingLyricSizeInput(t *testing.T) {
 	if !ok {
 		t.Fatal("cannot target the current lyric")
 	}
-	if err := tt.Click("歌词字号"); err != nil {
+	if err := tt.Click("歌词字号增大"); err != nil {
 		t.Fatal(err)
 	}
-	slider, ok := tt.Find("调整歌词字号")
-	if !ok {
-		t.Fatal("cannot target the lyric size slider")
+	if err := tt.Click("歌词字号增大"); err != nil {
+		t.Fatal(err)
 	}
-	x, y := slider.X+slider.W*0.8, slider.Y+slider.H/2
-	tt.Press(slider.X+slider.W/3, y)
-	tt.Move(x, y)
 	tt.Frame()
 	size := lyricsFontSize(&a.settings)
-	if size <= 45 || size > 60 {
-		t.Fatalf("dragging did not preview the larger size: %v", size)
+	if size != 36 {
+		t.Fatalf("two steps up set the size to %v, want 36", size)
 	}
 	after, ok := tt.Find("雪花绽放的气候")
 	if !ok || after.H <= before.H {
 		t.Fatalf("changing the size did not enlarge the current lyric: before=%v after=%v found=%v", before, after, ok)
-	}
-	tt.Release(x, y)
-	tt.Frame()
-	tt.Key(0, ui.KeyLeft)
-	tt.Frame()
-	if got := lyricsFontSize(&a.settings); got != size-1 {
-		t.Fatalf("the focused slider did not step down by one: %v, was %v", got, size)
 	}
 	data, err := os.ReadFile(a.settings.Path)
 	if err != nil {
@@ -74,23 +66,24 @@ func TestNowPlayingLyricSizeInput(t *testing.T) {
 	if err := json.Unmarshal(data, &restored); err != nil {
 		t.Fatal(err)
 	}
-	if lyricsFontSize(&restored) != lyricsFontSize(&a.settings) {
-		t.Fatalf("saved lyric size is %v, want %v", lyricsFontSize(&restored), lyricsFontSize(&a.settings))
+	if lyricsFontSize(&restored) != size {
+		t.Fatalf("saved lyric size is %v, want %v", lyricsFontSize(&restored), size)
 	}
+	// Reopening with the saved settings shows the percentage they stand for.
 	b := lyricSizeTestApp()
 	b.settings = restored
 	bt := lyricSizeTester(b, 1200, 800)
-	if err := bt.Click("歌词字号"); err != nil {
+	if !bt.HasText("120%") {
+		t.Fatal("the buttons did not show the saved size")
+	}
+	if err := tt.Click("歌词字号减小"); err != nil {
 		t.Fatal(err)
 	}
-	access, ok := bt.AccessByRole(ui.RoleSlider, "调整歌词字号")
-	if !ok || access.Now != lyricsFontSize(&restored) {
-		t.Fatalf("reopening with saved settings lost the slider value: %+v found=%v", access, ok)
+	tt.Frame()
+	if got := lyricsFontSize(&a.settings); got != 33 {
+		t.Fatalf("one step down set the size to %v, want 33", got)
 	}
-	if a.pl.Playing() || a.pl.Position() != 24*time.Second || a.npPane != paneLyrics || !a.nowPlaying {
-		t.Fatal("adjusting lyric size changed playback or left the lyric pane")
-	}
-	if err := tt.Click("恢复默认字号"); err != nil {
+	if err := tt.Click("恢复歌词字号"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -108,70 +101,8 @@ func TestNowPlayingLyricSizeInput(t *testing.T) {
 	if lyricsFontSize(&restored) != 30 {
 		t.Fatalf("restoring the default did not persist: %v", lyricsFontSize(&restored))
 	}
-}
-
-// Dismissing the size panel by Escape, its trigger, or an outside click preserves the current lyric and playback.
-func TestNowPlayingLyricSizeDismissal(t *testing.T) {
-	for _, dismiss := range []string{"escape", "trigger", "outside"} {
-		t.Run(dismiss, func(t *testing.T) {
-			a := lyricSizeTestApp()
-			a.settings.LyricsFontSize = 42
-			tt := lyricSizeTester(a, 1200, 800)
-			if err := tt.Click("歌词字号"); err != nil {
-				t.Fatal(err)
-			}
-			if !a.lyricsSizeOpen {
-				t.Fatal("the lyric size panel did not open")
-			}
-			tt.Move(10, 400)
-			tt.Advance(250 * time.Millisecond)
-			if !a.lyricsSizeOpen {
-				t.Fatal("leaving the controls closed an explicitly opened panel")
-			}
-			switch dismiss {
-			case "escape":
-				tt.Key(0, ui.KeyEscape)
-			case "trigger":
-				if err := tt.Click("歌词字号"); err != nil {
-					t.Fatal(err)
-				}
-			case "outside":
-				tt.ClickAt(10, 400)
-			}
-			tt.Frame()
-			if a.lyricsSizeOpen || !a.nowPlaying || a.npPane != paneLyrics || lyricsFontSize(&a.settings) != 42 || a.pl.Playing() || a.pl.Position() != 24*time.Second {
-				t.Fatal("dismissing lyric size changed playback, size, or the current pane")
-			}
-		})
-	}
-}
-
-// Leaving the lyric pane or closing Now Playing clears its open size panel so it does not return on reentry.
-func TestNowPlayingLyricSizeLeavesWithPane(t *testing.T) {
-	for _, leave := range []string{"pane", "now-playing"} {
-		t.Run(leave, func(t *testing.T) {
-			a := lyricSizeTestApp()
-			tt := lyricSizeTester(a, 1200, 800)
-			if err := tt.Click("歌词字号"); err != nil {
-				t.Fatal(err)
-			}
-			if leave == "pane" {
-				a.choosePane(paneQueue)
-			} else {
-				a.nowPlaying = false
-			}
-			tt.Frame()
-			if a.lyricsSizeOpen {
-				t.Fatal("the panel remained open after its lyric view left")
-			}
-			a.nowPlaying = true
-			a.choosePane(paneLyrics)
-			tt.Frame()
-			tt.Advance(time.Second)
-			if a.lyricsSizeOpen {
-				t.Fatal("the size panel reopened on returning to lyrics")
-			}
-		})
+	if a.pl.Playing() || a.pl.Position() != 24*time.Second || a.npPane != paneLyrics || !a.nowPlaying {
+		t.Fatal("adjusting lyric size changed playback or left the lyric pane")
 	}
 }
 
@@ -193,21 +124,21 @@ func TestNowPlayingLyricSizeKeepsCurrentLine(t *testing.T) {
 	if !ok {
 		t.Fatal("cannot target the current later lyric")
 	}
-	if err := tt.Click("歌词字号"); err != nil {
-		t.Fatal(err)
+	for range 10 {
+		if err := tt.Click("歌词字号增大"); err != nil {
+			t.Fatal(err)
+		}
 	}
-	tt.Key(0, ui.KeyEnd)
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Frame()
 	if lyricsFontSize(&a.settings) != 60 {
-		t.Fatalf("End did not choose the largest lyric size: %v", lyricsFontSize(&a.settings))
+		t.Fatalf("the buttons did not reach the largest lyric size: %v", lyricsFontSize(&a.settings))
 	}
 	after, ok := tt.Find("第07句歌词")
 	if !ok || math.Abs(float64(after.Y-before.Y)) > 3 {
 		t.Fatalf("resizing lost the current reading position: before=%v after=%v found=%v", before, after, ok)
 	}
-	tt.Key(0, ui.KeyEscape)
 	if err := tt.Click("第07句歌词"); err != nil {
 		t.Fatal(err)
 	}
@@ -217,36 +148,7 @@ func TestNowPlayingLyricSizeKeepsCurrentLine(t *testing.T) {
 	}
 }
 
-// Space opens the focused size trigger and resets from its panel without invoking the player's global Space shortcut.
-func TestNowPlayingLyricSizeKeyboard(t *testing.T) {
-	a := lyricSizeTestApp()
-	a.settings.LyricsFontSize = 42
-	tt := lyricSizeTester(a, 1200, 800)
-	if err := tt.Click("歌词字号"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Key(0, ui.KeyEscape)
-	tt.Frame()
-	if !tt.Focused("歌词字号") {
-		t.Fatal("dismissing the panel did not return focus to the trigger")
-	}
-	tt.Key(0, ui.KeySpace)
-	tt.Frame()
-	if !a.lyricsSizeOpen || a.pl.Playing() {
-		t.Fatal("Space on the focused trigger did not open the panel locally")
-	}
-	tt.Key(0, ui.KeyTab)
-	if !tt.Focused("恢复默认字号") {
-		t.Fatal("Tab from the slider did not reach the reset button")
-	}
-	tt.Key(0, ui.KeySpace)
-	tt.Frame()
-	if lyricsFontSize(&a.settings) != 30 || a.pl.Playing() || a.pl.Position() != 24*time.Second {
-		t.Fatalf("Space on reset changed playback or failed to reset: size=%v playing=%v position=%v", lyricsFontSize(&a.settings), a.pl.Playing(), a.pl.Position())
-	}
-}
-
-// NM_FRAMES saves the lyric size panel and long translated lyrics at both size limits in regular and narrow windows.
+// NM_FRAMES saves the lyric size buttons and long translated lyrics at both size limits in regular and narrow windows.
 func TestNowPlayingLyricSizeFrames(t *testing.T) {
 	dir := os.Getenv("NM_FRAMES")
 	if dir == "" {
@@ -273,11 +175,6 @@ func TestNowPlayingLyricSizeFrames(t *testing.T) {
 			a.pl.Seek(42 * time.Second)
 			tt := lyricSizeTester(a, scene.w, scene.h)
 			tt.SetDark(scene.dark)
-			tt.Frame()
-			if err := tt.Click("歌词字号"); err != nil {
-				t.Fatal(err)
-			}
-			tt.Advance(250 * time.Millisecond)
 			tt.Frame()
 			f, err := os.Create(filepath.Join(dir, "lyric-size-"+name+".png"))
 			if err != nil {

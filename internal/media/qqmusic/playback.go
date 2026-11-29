@@ -94,15 +94,19 @@ func SongURLContext(ctx context.Context, id int64, level string) (*Stream, error
 		s := sessionSnapshot()
 		param := map[string]any{"filename": []string{q.prefix + t.MID + media + "." + q.extension}, "guid": guid, "songmid": []string{t.MID}, "songtype": []int{0}, "uin": s.MusicID}
 		module, method := "music.vkey.GetVkey", "UrlGetVkey"
-		if s.MusicKey == "" || q.level == "hires" {
+		if s.MusicKey == "" {
 			module, method = "vkey.GetVkeyServer", "CgiGetVkey"
-			if s.MusicKey == "" {
-				param["uin"] = "0"
-			}
+			param["uin"] = "0"
 			param["loginflag"] = 1
 			param["platform"] = "20"
 		} else {
 			param["ctx"] = 0
+			if q.level == "hires" {
+				// The vkey server refuses RS01; the URL service serves it.
+				param["quality"] = "RS01"
+				param["platform"] = "23"
+				param["h5queryversion"] = 1
+			}
 		}
 		if err := rpcWithCommContext(ctx, module, method, param, &data, nil, nil); err != nil {
 			if prompt := sessionRefreshError(); prompt != nil {
@@ -123,7 +127,11 @@ func SongURLContext(ctx context.Context, id int64, level string) (*Stream, error
 				return nil, err
 			}
 			if q.level == "hires" {
-				if p.IsAbs() || p.Host != "" || !strings.HasPrefix(path.Base(p.Path), "RS01") {
+				// QQ serves RS01 as an absolute aqqmusic.tc.qq.com link.
+				if p.Host != "" && !validStreamDomain(entry.PURL) {
+					continue
+				}
+				if !strings.HasPrefix(path.Base(p.Path), "RS01") {
 					continue
 				}
 			} else if p.IsAbs() || p.Host != "" {

@@ -133,7 +133,7 @@ func WallPane(c *ui.Context, d Deps, tr *qqmusic.Track, coverArt *art.Artwork, a
 		})
 	wallSong(c, d, tr, coverArt, top, songH)
 	wallBar(c, d, accent)
-	m.Rise(Reveal(TabsRow(c, w, h, d.TopBar(c)), pointerIn), 0).Children(func() { d.PaneTabs(c) })
+	m.Rise(Reveal(TabsRow(c, w, d.TopBar(c)), pointerIn), 0).Children(func() { d.PaneTabs(c) })
 }
 
 // wallSong is the song playing, over the wall: its cover, which breathes

@@ -600,6 +600,11 @@ func content(c *ui.Context, d Deps) {
 				d.Changed()
 			}
 		})
+		row("空闲时隐藏控件", "播放页静置一会儿后，控件淡出，封面放大；移动鼠标即恢复", func() {
+			if ui.Switch(c.Key("np-calm"), &s.NpCalm).Label("播放页空闲时隐藏控件").Changed() {
+				d.Changed()
+			}
+		})
 		row("光晕强度", "越高越亮，字也越容易糊在一起", func() {
 			valueSlider(c.Key("glow-level"), d, "光晕强度", "光晕强度", &s.GlowLevel, s.NpLight)
 		})

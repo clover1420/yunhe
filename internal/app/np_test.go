@@ -1,4 +1,4 @@
-﻿package app
+package app
 
 import (
 	"fmt"
@@ -121,6 +121,8 @@ func TestPrevGoesBackASong(t *testing.T) {
 func TestNowPlayingHoldsStillWithoutBadge(t *testing.T) {
 	a := newTestApp()
 	a.settings = defaultSettings()
+	// The cover's place is what this checks, not how it calms.
+	a.settings.NpCalm = false
 	a.pl.Cue([]qqmusic.Track{{ID: 1, Name: "一", Duration: 200000}})
 	a.pl.SetLyrics(nil)
 	a.nowPlaying = true
@@ -143,7 +145,7 @@ func TestNowPlayingHoldsStillWithoutBadge(t *testing.T) {
 }
 
 // ⌘ and a number choose Now Playing's tab in that place, for a song and
-// for an episode, whose tabs are others: its last is the comments, wherever
+// for an episode, whose tabs are others: its last is the queue, wherever
 // the captions it may have put it.
 func TestCmdNumberChoosesTab(t *testing.T) {
 	for _, c := range []struct {
@@ -152,7 +154,7 @@ func TestCmdNumberChoosesTab(t *testing.T) {
 		panes []int
 	}{
 		{qqmusic.Track{ID: 1, Name: "宝船", Duration: 200000}, []int{4, 2, 1}, []int{paneQueue, paneStage, paneLyrics}},
-		{qqmusic.Track{ID: 2, Name: "节目", ProgramID: 9, Duration: 200000}, []int{0, 1}, []int{paneComments, paneProgram}},
+		{qqmusic.Track{ID: 2, Name: "节目", ProgramID: 9, Duration: 200000}, []int{0, 1}, []int{paneQueue, paneProgram}},
 	} {
 		a := newTestApp()
 		a.settings = defaultSettings()
@@ -178,6 +180,8 @@ func TestCmdNumberChoosesTab(t *testing.T) {
 func TestNowPlayingTabsStayPut(t *testing.T) {
 	a := newTestApp()
 	a.settings = defaultSettings()
+	// Tabs stay put awake; calming would fold the row they sit in.
+	a.settings.NpCalm = false
 	a.pl.Cue([]qqmusic.Track{{ID: 1, Name: "一", Duration: 200000}})
 	a.pl.SetLyrics(nil)
 	a.comments = commentState{track: 1, loaded: true}
@@ -206,7 +210,7 @@ func TestNowPlayingTabsStayPut(t *testing.T) {
 	for _, tab := range []struct {
 		label string
 		pane  int
-	}{{"律动", paneStage}, {"播放列表", paneQueue}, {"选歌", paneWall}, {"评论", paneComments}, {"歌词", paneLyrics}} {
+	}{{"律动", paneStage}, {"播放列表", paneQueue}, {"选歌", paneWall}, {"歌词", paneLyrics}} {
 		if err := tt.Click(tab.label); err != nil {
 			t.Fatal(err)
 		}

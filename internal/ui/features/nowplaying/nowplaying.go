@@ -111,6 +111,15 @@ type Deps struct {
 	StageSkeleton func(*ui.Context, float32, float32)
 	BackdropOver  func(*ui.Painter, ui.Rect, ui.Rect, func(float32) float32)
 
+	// Calm is Now Playing as it is left alone: its controls fade and fold.
+	Calm *CalmState
+	// Busy reports whether something in Now Playing is in use, which keeps
+	// it from calming.
+	Busy func() bool
+	// PaneW is the room the pane beside the cover has, for the lyrics to
+	// grow with it; it is set by the view each build.
+	PaneW float32
+
 	Wall *WallState
 
 	Analysis      *AnalysisState
@@ -270,6 +279,7 @@ func View(c *ui.Context, d Deps) {
 	// Keep the controls visible while the pointer is in their detached menu
 	// or size popover. The pointer is over the view whenever it is in the window.
 	pointerIn := root.Hovered() || *d.StageStyleOpen || *d.LyricsSizeOpen || d.LyricsSizeTrigger.Focused(c)
+	calm := Calmness(c, d, root, root.Hovered())
 	root.Children(func() {
 		bloom := ui.Box(c.Key("bloom")).Absolute().Top(0).Left(0).Right(0).Bottom(0).PassThrough()
 		if t := d.Motion.T; t < 1 && !d.Motion.Still {
@@ -281,11 +291,12 @@ func View(c *ui.Context, d Deps) {
 		bloom.Children(func() { d.Backdrop(c, shown, tint) })
 		// Over the backdrop, which is positioned too: positioned elements
 		// paint over those in the flow.
-		ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Children(func() { body(c, d, tr, cover, accent, w, h, pointerIn) })
+		ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Children(func() { body(c, d, tr, cover, accent, w, h, pointerIn, calm) })
+		CalmCover(c, d)
 	})
 }
 
-func body(c *ui.Context, d Deps, tr *qqmusic.Track, art *art.Artwork, accent ui.Color, w, h float32, pointerIn bool) {
+func body(c *ui.Context, d Deps, tr *qqmusic.Track, art *art.Artwork, accent ui.Color, w, h float32, pointerIn bool, calm float32) {
 	pl := d.Player
 	d.CommentsFor(tr)
 	// An episode has what it is about and its captions in place of lyrics;
@@ -323,12 +334,12 @@ func body(c *ui.Context, d Deps, tr *qqmusic.Track, art *art.Artwork, accent ui.
 		if *d.Pane == PaneStage {
 			// The stage takes the whole view: the lyrics are the show, the
 			// controls a slim bar at the foot.
-			m.Rise(Reveal(TabsRow(c, w, h, d.TopBar(c)), pointerIn), 0).Children(func() {
+			m.Rise(Fade(Reveal(TabsRow(c, w, d.TopBar(c)), pointerIn), CalmFade(calm)), 0).Children(func() {
 				d.PaneTabs(c)
 				stageStyleButton(c, d)
 			})
 			Stage(c, d, tr, accent)
-			stageBar(c, d, tr, art, accent)
+			stageBar(c, d, tr, art, accent, calm)
 			return
 		}
 		if *d.Pane == PaneWall {
@@ -338,79 +349,237 @@ func body(c *ui.Context, d Deps, tr *qqmusic.Track, art *art.Artwork, accent ui.
 		}
 		if *d.Pane == PaneAnalysis {
 			// The analysis takes the whole view too.
-			m.Rise(Reveal(TabsRow(c, w, h, d.TopBar(c)), pointerIn), 0).Children(func() { d.PaneTabs(c) })
+			m.Rise(Fade(Reveal(TabsRow(c, w, d.TopBar(c)), pointerIn), CalmFade(calm)), 0).Children(func() { d.PaneTabs(c) })
 			AnalysisPane(c, d, tr, art, accent, w, h)
 			return
 		}
 
-		coverSize := npCoverSize(w, h)
-		// The cover and what plays start at one edge, with the column
-		// wide enough for the controls even when the cover is small.
-		side := max(coverSize, 280)
-		padX := npSideX(w)
-		m.Rise(Reveal(TabsRow(c, w, h, d.TopBar(c)), pointerIn), 0).Children(func() {
-			d.PaneTabs(c)
-			if *d.Pane == PaneLyrics {
-				LyricsSizeButton(c, d)
+		cs := d.Calm
+		infoH, under := float32(52), float32(npRestGuess-80)
+		if cs != nil {
+			if cs.InfoH > 0 {
+				infoH = cs.InfoH
 			}
-		})
-		ui.Row(c).Grow(1).Padding(0, padX, 44, padX).Gap(72).AlignItems(ui.Stretch).Children(func() {
+			if cs.Under > 0 {
+				under = cs.Under
+			}
+		}
+		lay := CalmLay(calm)
+		bar := d.TopBar(c)
+		big := func(room, below float32) float32 {
+			return min(npSideMax(w), room-npTitleGap-infoH-below)
+		}
+		coverA := big(h-bar-npRowFoot-2*(TabsHeight+npTabsGap)-2*npTabsGap, under)
+		coverC := coverA
+		if d.Settings.NpCalm && cs != nil {
+			coverC = max(coverA, big(h-bar-npCalmFoot, under-cs.FoldedTotal()))
+		}
+		// With some slack, for a window resized about the threshold not to
+		// go between the two at every step.
+		card := func(cover float32, was bool) bool {
+			if was {
+				return cover < npCardCover+npCardSlack
+			}
+			return cover < npCardCover
+		}
+		wasA, wasC := cs != nil && cs.CardA, cs != nil && cs.CardC
+		cardA, cardC := card(coverA, wasA), card(coverC, wasC)
+		if cs != nil {
+			cs.CardA, cs.CardC = cardA, cardC
+		}
+		cardS := max(72, min(112, (h-bar)*0.2))
+		side := float32(npSideLeast)
+		if !cardA {
+			side = max(side, coverA)
+		}
+		if !cardC {
+			side = max(side, coverC)
+		}
+		// What is in the column is as wide as the cover as it is now, for
+		// the progress and the controls to line up with it; the room the
+		// column keeps past it, for the calm cover, stays empty.
+		inner := float32(npSideLeast)
+		switch {
+		case cardA && !cardC:
+			inner = max(inner, lerp(cardS, coverC, lay))
+		case !cardA:
+			inner = max(inner, lerp(coverA, coverC, lay))
+		}
+		// Narrow, the heart and menu go under the artist: beside the title
+		// they would leave it a few letters. By the column awake, which
+		// calming does not change.
+		stacked := cardA || max(npSideLeast, coverA) < npStackWidth
+		foot := lerp(npRowFoot, npCalmFoot, lay)
+		padX := npSideX(w)
+		d.PaneW = w - padX - padX - side - npGapX(w)
+		// A breath over the column: the cover and all under it sit a little
+		// lower, clear of the tabs.
+		ui.Row(c.Key("np-row")).Grow(1).Padding(32, padX, foot, padX).Gap(npGapX(w)).AlignItems(ui.Stretch).Children(func() {
 			var coverTop float32
-			ui.Column(c).Width(side).Justify(ui.Center).Gap(0).Children(func() {
+			var infoEl ui.Element
+			hasInfo := false
+			npCover := func(size float32) {
+				m.Morph(c, ui.Box(c.Key("cover-morph")).Size(size, size).AlignSelf(ui.Start)).Children(func() {
+					Cover(c, pl, d.CoverState, d.Motion, tr, art, size)
+				})
+			}
+			col := ui.Column(c.Key("np-side")).Width(inner).Justify(ui.Center).Gap(0)
+			col.Children(func() {
 				coverTop = ui.Box(c.Key("cover-top")).Height(0).LayoutBounds().Y
-				m.Morph(c, ui.Box(c.Key("cover-morph")).Size(coverSize, coverSize).AlignSelf(ui.Start)).Children(func() {
-					Cover(c, pl, d.CoverState, d.Motion, tr, art, coverSize)
-				})
-
-				m.Rise(ui.Row(c).Gap(8).AlignItems(ui.Center).Margin(36, 0, 18, 0), 1).Children(func() {
-					ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(4).Children(func() {
-						if r := pl.Radio(); r != "" {
-							d.RadioChip(c, r)
+				// A card going over to a cover over the title: how far.
+				k := float32(0)
+				if cardA && !cardC {
+					k = lay
+				}
+				titleSize := float32(22)
+				if cardA {
+					titleSize = lerp(19, 22, k)
+				}
+				info := func() {
+					if r := pl.Radio(); r != "" {
+						d.RadioChip(c, r)
+					}
+					ui.Text(c, tr.Name).FontSize(titleSize).FontWeight(700).LetterSpacing(-0.3).SingleLine()
+					d.ArtistLinks(c, tr, white.Alpha(0.6), white, true).FontSize(15).SingleLine()
+				}
+				switch {
+				case cardA:
+					// The card, and on the way to a cover over the title:
+					// the cover and what plays placed by hand, each between
+					// where the card has it and where the cover would.
+					cover := lerp(cardS, coverC, k)
+					if cardC {
+						cover = cardS
+					}
+					cardH := max(cardS, infoH)
+					// Room for what plays under the cover is made by the
+					// time it fades in there, halfway.
+					blockH := max(cardH, cover+(npTitleGap+infoH)*clamp01(k*2))
+					ui.Box(c.Key("np-card")).Width(inner).Height(blockH).Children(func() {
+						ui.Box(c.Key("np-card-cover")).Absolute().Left(0).Top(lerp((cardH-cardS)/2, 0, k)).Children(func() {
+							npCover(cover)
+						})
+						// What plays cannot slide across the cover growing
+						// under it: it fades out beside the cover, and in
+						// under it.
+						infoEl = ui.Column(c.Key("np-info")).Absolute().Gap(4)
+						hasInfo = true
+						if k < 0.5 {
+							infoEl.Left(cover + 16).Top((max(cover, infoH) - infoH) / 2).Width(max(40, inner-cover-16)).Opacity(1 - k*2)
+						} else {
+							infoEl.Left(0).Top(cover + npTitleGap).Width(inner).Opacity(k*2 - 1)
 						}
-						ui.Text(c, tr.Name).FontSize(22).FontWeight(700).LetterSpacing(-0.3).SingleLine()
-						d.ArtistLinks(c, tr, white.Alpha(0.6), white, true).FontSize(15).SingleLine()
+						infoEl.Children(info)
 					})
-					d.Like(c.Key("like"), tr, 22, white.Alpha(0.7), appui.MediaSurface)
-					d.SongMenu(c.Key("more"), tr, 22, white.Alpha(0.7), appui.MediaSurface).Margin(0, -8, 0, 0)
-				})
+				default:
+					npCover(lerp(coverA, coverC, lay))
+					if stacked {
+						infoEl = ui.Column(c.Key("np-info")).Margin(npTitleGap, 0, 0, 0).Gap(4).Children(info)
+						hasInfo = true
+					}
+				}
+				if stacked {
+					gap := float32(6)
+					if cardA {
+						gap = lerp(14, 6, k)
+					}
+					// The heart at the left, the menu at the right, as under
+					// a song in a list. Calm, they fold up.
+					m.Rise(Fold(c, d, "np-actions", calm, func() {
+						ui.Row(c.Key("np-actions")).Padding(gap, 0, 10, 0).Margin(0, -6, 0, -6).Gap(14).AlignItems(ui.Center).Children(func() {
+							d.Like(c.Key("like"), tr, 20, white.Alpha(0.7), appui.MediaSurface)
+							CommentButton(c, d, 20, white.Alpha(0.7))
+							ui.Spacer(c)
+							d.SongMenu(c.Key("more"), tr, 20, white.Alpha(0.7), appui.MediaSurface)
+						})
+					}), 3)
+					// Folded, what plays keeps some room under it.
+					ui.Box(c).Height(10 * lay)
+				} else {
+					ui.Row(c).Gap(8).AlignItems(ui.Center).Margin(npTitleGap+8, 0, 18, 0).Children(func() {
+						infoEl = ui.Column(c.Key("np-info")).Grow(1).Shrink(1).MinWidth(0).Gap(4).Children(info)
+						hasInfo = true
+						m.Rise(Fade(ui.Row(c.Key("np-actions")).Gap(8).AlignItems(ui.Center), CalmFade(calm)), 3).Children(func() {
+							d.Like(c.Key("like"), tr, 22, white.Alpha(0.7), appui.MediaSurface)
+							CommentButton(c, d, 22, white.Alpha(0.7))
+							d.SongMenu(c.Key("more"), tr, 22, white.Alpha(0.7), appui.MediaSurface).Margin(0, -8, 0, 0)
+						})
+					})
+				}
+				// Everything from here down goes under the cover: its height,
+				// measured without asking where the cover ended, keeps the
+				// cover's size still as the quality's badge comes and goes.
+				ctrlTop := ui.Box(c.Key("np-controls-top")).Height(0).LayoutBounds().Y
 				m.Rise(transport.Scrubber(c.Key("np-scrub"), pl, d.Settings.ProgressEffectMode(), d.NpScrub, white.Alpha(0.18), white.Alpha(0.9), 16, accent.Mix(white, 0.35)), 2)
 				// As tall with the quality's badge as without it: the badge goes
 				// while the next song loads, and the column would move with it.
-				m.Rise(ui.Row(c).Height(16).AlignItems(ui.Center), 2).Children(func() {
-					ui.Text(c, appui.Clock(pl.Position())).FontSize(11).FontFeatures("tnum").TextColor(white.Alpha(0.5))
-					ui.Spacer(c)
-					qualityBadge(c, pl.Stream())
-					ui.Spacer(c)
-					status := "-" + appui.Clock(pl.Duration()-pl.Position())
-					if pl.Loading() {
-						status = "正在缓冲…"
+				m.Rise(Fold(c, d, "np-times", calm, func() {
+					ui.Row(c).Height(16).AlignItems(ui.Center).Children(func() {
+						ui.Text(c, appui.Clock(pl.Position())).FontSize(11).FontFeatures("tnum").TextColor(white.Alpha(0.5))
+						ui.Spacer(c)
+						qualityBadge(c, pl.Stream())
+						ui.Spacer(c)
+						status := "-" + appui.Clock(pl.Duration()-pl.Position())
+						if pl.Loading() {
+							status = "正在缓冲…"
+						}
+						ui.Text(c, status).FontSize(11).FontFeatures("tnum").TextColor(white.Alpha(0.5))
+					})
+				}), 2)
+				// Calm, the controls fold up: what plays is all there is.
+				m.Rise(Fold(c, d, "np-transport", calm, func() {
+					ui.Box(c).Padding(14, 0, 18, 0).Children(func() {
+						playerbar.Transport(c, pl, white, white.Alpha(0.45), accent, 28, appui.MediaSurface)
+					})
+				}), 3)
+				m.Rise(Fold(c, d, "np-volume", calm, func() {
+					ui.Row(c.Key("np-volume-row")).Justify(ui.Center).Children(func() {
+						playerbar.VolumeSlider(c, d.Volume, d.MutedFrom, pl, white.Alpha(0.7), white.Alpha(0.18), 180, appui.MediaSurface)
+					})
+				}), 4)
+				// The lyrics' size sits under the volume, as cloudy has it,
+				// and folds away with the rest as the view calms.
+				m.Rise(Fold(c, d, "np-lyric-tools", calm, func() {
+					if *d.Pane == PaneLyrics {
+						ui.Row(c.Key("np-lyric-tools")).Justify(ui.Center).Margin(6, 0, 10, 0).Children(func() {
+							LyricsSizeButton(c, d)
+						})
 					}
-					ui.Text(c, status).FontSize(11).FontFeatures("tnum").TextColor(white.Alpha(0.5))
-				})
-				m.Rise(ui.Box(c).Margin(14, 0, 18, 0), 3).Children(func() {
-					playerbar.Transport(c, pl, white, white.Alpha(0.45), accent, 28, appui.MediaSurface)
-				})
-				m.Rise(ui.Row(c).Justify(ui.Center), 4).Children(func() {
-					playerbar.VolumeSlider(c, d.Volume, d.MutedFrom, pl, white.Alpha(0.7), white.Alpha(0.18), 180, appui.MediaSurface)
-				})
+				}), 4)
+				// How tall what plays and what goes under it came out awake,
+				// for the cover's sizes in the next frame.
+				end := ui.Box(c.Key("np-end")).Height(0).LayoutBounds().Y
+				if cs != nil && calm == 0 && hasInfo {
+					ib, underNow := infoEl.LayoutBounds(), end-ctrlTop
+					if ib.H > 0 && underNow > 0 {
+						if math.Abs(float64(ib.H-cs.InfoH)) > 0.5 || math.Abs(float64(underNow-cs.Under)) > 0.5 {
+							cs.InfoH, cs.Under = ib.H, underNow
+							c.AnimationFrame()
+						}
+					}
+				}
 			})
+			// The rest of the column's room, for the lyrics to stay put.
+			ui.Box(c.Key("np-side-room")).Width(side-inner).Margin(0, -npGapX(w), 0, 0)
 
 			pane := ui.Column(c.Key("pane")).Grow(1).Basis(0).MinWidth(0)
 			m.Rise(pane, 2)
 			pane.Children(func() {
 				// The pane starts level with the cover beside it, but below the
-				// tabs, which start level with the pane's top: they come and go
-				// with the pointer, so they sit out of the flow, never over it.
+				// tabs, which come and go with the pointer: they sit out of the
+				// flow, never over it. It stays put as the view calms.
 				b := pane.LayoutBounds()
-				if b.H > 0 && coverTop > 0 {
+				if b.H > 0 && coverTop > 0 && calm == 0 {
 					if top := max(coverTop-b.Y, TabsHeight+8); top != *d.PaneTop {
 						*d.PaneTop = top
 						c.AnimationFrame()
 					}
-				} else {
+				} else if b.H <= 0 {
 					c.AnimationFrame() // not laid out yet: the next frame places it
 				}
-				ui.Box(c).Height(*d.PaneTop)
+				// Eased: going over to the card or back moves the cover's top,
+				// which the lyrics would follow in one jump.
+				ui.Box(c).Height(pane.AnimateTo("pane-top", *d.PaneTop, ui.Animation{Duration: 300 * time.Millisecond, Ease: ui.EaseInOut}))
 				switch *d.Pane {
 				case PaneLyrics:
 					LyricsPane(c, d, tr, h)
@@ -425,27 +594,65 @@ func body(c *ui.Context, d Deps, tr *qqmusic.Track, art *art.Artwork, accent ui.
 				}
 			})
 		})
+		// Over the row, not under it: the cover grows out of the bar's own
+		// place as Now Playing opens, and would otherwise pass over the tabs.
+		m.Rise(Fade(Reveal(TabsRow(c, w, bar), pointerIn), CalmFade(calm)), 0).Children(func() {
+			d.PaneTabs(c)
+		})
 	}
 }
 
 // npMaxWidth is how wide the cover and the pane beside it go, at most.
-const npMaxWidth = 1280
+// Now Playing grows with its window rather than keeping to a column in the
+// middle of it: in a wide window the room beside the cover's column, the
+// gap after it, the cover and the lyrics' type all grow, so that the
+// lyrics, still set from the left, take the width rather than leaving its
+// right empty. Past npMaxWidth the two keep together in the middle.
+const npMaxWidth = 1680
 
-// npCoverSize leaves room for the controls and the strip above the cover.
-func npCoverSize(w, h float32) float32 {
-	return min(float32(math.Min(float64(w)*0.36, 440)), h-436)
+// npSideX is how far in from the sides of a view w wide the cover's column
+// and the pane are: a share of the width, at least 72.
+func npSideX(w float32) float32 {
+	return max(72, w*0.075, (w-npMaxWidth)/2)
 }
 
-// npSideX is how far in from the sides of a view w wide the cover and the
-// pane beside it are: in a wide window they keep together in the middle,
-// rather than the pane taking all the width the cover leaves.
-func npSideX(w float32) float32 {
-	return max(72, (w-npMaxWidth)/2)
+// npGapX is the room between the cover's column and the pane.
+func npGapX(w float32) float32 {
+	return max(64, min(136, w*0.055))
+}
+
+// npSideMax is how large the cover goes in a view w wide, room allowing.
+func npSideMax(w float32) float32 {
+	return min(w*0.34, 540)
+}
+
+// npLyricGrow is how much larger than at its usual size the lyrics are set
+// in a pane paneW wide: none up to 640, at most a quarter more.
+func npLyricGrow(paneW float32) float32 {
+	return max(1, min(1.25, 1+(paneW-640)/1600))
 }
 
 // TabsHeight is how tall the row of Now Playing's tabs is, for what is
 // under it to start below it.
 const TabsHeight = 28
+
+const (
+	npTabsGap  = 16 // between the tabs and the cover under them, at least
+	npRowFoot  = 44 // under the cover's column, for the lyrics' tools
+	npCalmFoot = 28
+	// npRestGuess is what goes under the cover, before it is laid out.
+	npRestGuess = 270
+	// npSideLeast is how narrow the cover's column goes.
+	npSideLeast = 280
+	// npStackWidth is the column's width under which the heart and menu go
+	// under the title rather than beside it.
+	npStackWidth = 380
+	// npCardCover is how large the cover must come out over the title;
+	// smaller, it goes beside it (the card).
+	npCardCover = 150
+	npCardSlack = 16 // how much larger it must be to leave the card
+	npTitleGap  = 28 // between the cover and the title under it
+)
 
 // collapseButton uses translucent media controls over the cover's dark
 // backdrop, independently of the appearance of the pages underneath it.
@@ -457,15 +664,12 @@ func collapseButton(c *ui.Context) ui.Element {
 }
 
 // TabsRow is the row of Now Playing's tabs, in the same place for every
-// pane, above the right-hand content. Anchoring their start keeps them
-// still as the comments' count changes or the stage's style button appears.
-func TabsRow(c *ui.Context, w, h float32, top float32) ui.Element {
-	left := npSideX(w) + max(npCoverSize(w, h), 280) + 72
-	gap := float32(6)
-	if w < 1000 {
-		gap = 4
-	}
-	return ui.Row(c.Key("tabs")).Absolute().Top(top).Left(left).Right(npSideX(w)).Height(TabsHeight).Gap(gap).AlignItems(ui.Center)
+// pane, so that they stay put going from one to another: at the top, level
+// with the cover's left. They start from the left, so that only the last,
+// the comments, moves as its count changes.
+func TabsRow(c *ui.Context, w, top float32) ui.Element {
+	return ui.Row(c.Key("tabs")).Absolute().Top(top).Left(npSideX(w)).Right(npSideX(w)).
+		Height(TabsHeight).Gap(6).AlignItems(ui.Center)
 }
 
 // Reveal fades e in while the pointer is in the window, and out when it
@@ -478,14 +682,27 @@ func Reveal(e ui.Element, shown bool) ui.Element {
 	return e.AnimatePose(pose, ui.Animation{Duration: 200 * time.Millisecond})
 }
 
-// qualityBadge marks a lossless stream subtly so it blends with the cover backdrop.
+// qualityBadge marks the stream that plays, subtly so it blends with the
+// cover backdrop.
 func qualityBadge(c *ui.Context, st *qqmusic.Stream) {
-	if st == nil || !qqmusic.Lossless(st.Level) {
+	if st == nil {
 		return
 	}
-	label := "无损"
-	if st.Level == "hires" {
+	label := ""
+	switch st.Level {
+	case "standard":
+		label = "标准"
+	case "higher":
+		label = "较高"
+	case "exhigh":
+		label = "极高"
+	case "lossless":
+		label = "无损"
+	case "hires":
 		label = "Hi-Res"
+	}
+	if label == "" {
+		return
 	}
 	ui.Text(c, label).FontSize(9.5).FontWeight(600).LetterSpacing(0.6).TextColor(white.Alpha(0.62)).
 		Padding(1, 7).Radius(999).Background(white.Alpha(0.08))

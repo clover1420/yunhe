@@ -58,6 +58,8 @@ func (a *app) nowplayingDeps() nowplaying.Deps {
 		Motion:            &a.npMotion,
 		Pane:              &a.npPane,
 		PaneTop:           &a.npPaneTop,
+		Calm:              &a.npCalm,
+		Busy:              a.npBusy,
 		NPArt:             &a.npArt,
 		BackdropCache:     &a.backdropCache,
 		GlowColor:         &a.glowColor,

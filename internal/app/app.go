@@ -142,26 +142,25 @@ type app struct {
 	searched      route                 // the search last shown, which the sidebar goes back to
 	suggestions   suggestState          // what the search field's query may be after
 
-	nowPlaying    bool
-	npOpen        bool                       // Now Playing as it last showed: open or not
-	npMotion      appui.NowPlayingTransition // how it grows out of the player bar's cover
-	npPane        int                        // paneLyrics, paneQueue, paneStage, paneComments, paneProgram or paneCaptions
-	npPaneTop     float32                    // how far the cover beside the pane starts below its top
-	lyricScroll   ui.ScrollState
-	lyricGlide    lyricGlide
-	lyricAt       int
-	lyricTrack    int64
-	lyricSize     float32   // size used for the preceding lyrics layout
-	lyricSizeAt   time.Time // frame in which the lyrics changed size
-	lyricFont     string    // family used for the preceding lyrics layout
-	lyricBrowse   bool      // the listener scrolled the lyrics away to read on
-	lyricResume   bool      // the lyrics were hidden, and follow again once shown
-	lyricResumeAt time.Time
-	queueList     ui.ListState
-	queueAt       int // the row of the queue pane last scrolled to, -1 while it is hidden
-	comments      commentState
-	tabCount      rollState // the count on the comments' tab, as it rolls
-
+	nowPlaying        bool
+	npOpen            bool                       // Now Playing as it last showed: open or not
+	npMotion          appui.NowPlayingTransition // how it grows out of the player bar's cover
+	npPane            int                        // paneLyrics, paneQueue, paneStage, paneComments, paneProgram or paneCaptions
+	npPaneTop         float32                    // how far the cover beside the pane starts below its top
+	npCalm            nowplaying.CalmState       // Now Playing as it is left alone and folds its controls
+	lyricScroll       ui.ScrollState
+	lyricGlide        lyricGlide
+	lyricAt           int
+	lyricTrack        int64
+	lyricSize         float32   // size used for the preceding lyrics layout
+	lyricSizeAt       time.Time // frame in which the lyrics changed size
+	lyricFont         string    // family used for the preceding lyrics layout
+	lyricBrowse       bool      // the listener scrolled the lyrics away to read on
+	lyricResume       bool      // the lyrics were hidden, and follow again once shown
+	lyricResumeAt     time.Time
+	queueList         ui.ListState
+	queueAt           int // the row of the queue pane last scrolled to, -1 while it is hidden
+	comments          commentState
 	stageStyleOpen    bool // the stage's effect menu shows
 	lyricsSizeOpen    bool // the scrolling lyrics' size popover shows
 	lyricsSizeDirty   bool // lyric size changed while dragging and awaits release to save

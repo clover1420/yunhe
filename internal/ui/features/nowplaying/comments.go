@@ -1,6 +1,7 @@
 package nowplaying
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -15,6 +16,9 @@ type CommentFeed interface {
 	Hot() []qqmusic.Comment
 	Latest() []qqmusic.Comment
 	Total() int
+	// Count is what the bubble shows: Total once loaded, the last song's
+	// while the next one's loads.
+	Count() int
 	More() bool
 	Loaded() bool
 	Loading() bool
@@ -25,6 +29,72 @@ type CommentFeed interface {
 type commentKey struct {
 	hot bool
 	id  int64
+}
+
+// commentNotchIcon is the speech bubble of appui.IconComment with its upper
+// right open, for the count to sit in.
+var commentNotchIcon = appui.StrokeIcon(`<path d="M13.46 3.12A9 9 0 0 0 4 16.1L2 22l5.9-2A9 9 0 0 0 20.81 10.18"/>`)
+
+// commentBadge is a count as cloudy's apps show one by a button: up to
+// 999+, then in 万 (w), up to 100w+.
+func commentBadge(n int) string {
+	switch {
+	case n < 1000:
+		return fmt.Sprint(n)
+	case n < 10000:
+		return "999+"
+	case n < 100000:
+		return fmt.Sprintf("%dw+", n/10000)
+	case n < 1000000:
+		return "10w+"
+	}
+	return "100w+"
+}
+
+// commentFont is how large a count is set by an icon of size.
+func commentFont(size float32) float32 { return max(9, size*0.44) }
+
+// CommentButton is a speech bubble with how many comments the song has, by
+// the heart in Now Playing, as cloudy draws it: the count sits in the notch
+// of the icon's upper right, and a click brings the comments out in their
+// pane.
+func CommentButton(c *ui.Context, d Deps, size float32, color ui.Color) ui.Element {
+	n := 0
+	if d.Comments != nil {
+		n = d.Comments.Count()
+	}
+	fs := commentFont(size)
+	// The slot keeps room for four characters past the icon, so the ones
+	// beside the comments do not move as the count changes.
+	slot := 8 + size*0.76 + 2.5*fs + 2
+	wrap := ui.Box(c.Key("comments-slot")).Width(slot).Height(size + 16)
+	wrap.Children(func() {
+		fade := ui.Animation{Duration: 120 * time.Millisecond}
+		b := ui.ButtonBase(c.Key("comments")).Absolute().Left(0).Top(0).Size(size+16, size+16).
+			Radius(8).Center().FocusRing(false).Label("评论").Tooltip("评论")
+		bg, fg := ui.Transparent, color
+		if b.Hovered() {
+			bg, fg = white.Alpha(0.08), white
+		}
+		b.Background(b.AnimateColor("bg", bg, fade))
+		fg = b.AnimateColor("fg", fg, fade)
+		b.Children(func() {
+			icon := appui.IconComment
+			if n > 0 {
+				icon = commentNotchIcon
+			}
+			ui.Icon(c, icon).Size(size*0.9, size*0.9).TextColor(fg)
+		})
+		if b.Clicked() && d.OpenComments != nil {
+			d.OpenComments()
+		}
+		if n > 0 {
+			ui.Text(c, commentBadge(n)).FontSize(fs).FontWeight(700).FontFeatures("tnum").
+				TextColor(fg).LineHeight(1).Absolute().Top(8 - size*0.06 - fs/2).
+				Left(8 + size*0.76).SingleLine().PassThrough()
+		}
+	})
+	return wrap
 }
 
 // CommentsPane lists the comments of the song playing: the hot ones, then

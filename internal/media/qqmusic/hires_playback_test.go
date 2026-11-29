@@ -76,6 +76,7 @@ func TestHiResPlaybackAndFallback(t *testing.T) {
 							Uin       string
 							Loginflag int
 							Platform  string
+							Quality   string
 						}
 					} `json:"req_0"`
 				}
@@ -100,7 +101,7 @@ func TestHiResPlaybackAndFallback(t *testing.T) {
 					t.Fatal("incorrect playback filename")
 				}
 				if prefix == "RS01" {
-					if request.Req.Module != "vkey.GetVkeyServer" || request.Req.Method != "CgiGetVkey" || request.Req.Param.Uin != "123" || request.Req.Param.Loginflag != 1 || request.Req.Param.Platform != "20" {
+					if request.Req.Module != "music.vkey.GetVkey" || request.Req.Method != "UrlGetVkey" || request.Req.Param.Quality != "RS01" || request.Req.Param.Platform != "23" {
 						t.Fatal("incorrect authenticated Hi-Res endpoint")
 					}
 					if mode == "permission" {
@@ -110,6 +111,10 @@ func TestHiResPlaybackAndFallback(t *testing.T) {
 					t.Fatal("changed ordinary-quality endpoint")
 				}
 				purl := filename + "?vkey=fixture"
+				if prefix == "RS01" {
+					// QQ hands Hi-Res out as an absolute tc.qq.com link.
+					purl = "https://aqqmusic.tc.qq.com/" + purl
+				}
 				if prefix == "RS01" && (mode == "empty" || mode == "320k" || mode == "128k") || prefix == "F000" && (mode == "320k" || mode == "128k") || prefix == "M800" && mode == "128k" {
 					purl = ""
 				}

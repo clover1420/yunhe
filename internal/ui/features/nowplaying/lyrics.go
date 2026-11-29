@@ -71,7 +71,7 @@ func LyricsPane(c *ui.Context, d Deps, tr *qqmusic.Track, h float32) {
 	}
 	lag, resumed := lyricStep(c, d)
 	// Redraw as the next line begins, and as the size popover changes it.
-	size := float32(LyricsFontSize(d.Settings))
+	size := float32(LyricsFontSize(d.Settings)) * npLyricGrow(d.PaneW)
 	font := d.Settings.LyricsFont
 	if font == "" {
 		font = c.Theme().Font

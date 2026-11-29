@@ -197,6 +197,25 @@ func TestLegacyTrackAlbum(t *testing.T) {
 	}
 }
 
+// The list's membership mark needs the song's rights fields, which the
+// playlist and daily responses carry as fee or as a newer pay record.
+func TestTrackVIP(t *testing.T) {
+	cases := []struct {
+		body string
+		want bool
+	}{
+		{`{"id":1,"mid":"feeSong","fee":1}`, true},
+		{`{"id":2,"mid":"paySong","pay":{"pay_play":1}}`, true},
+		{`{"id":3,"mid":"freeSong","fee":0,"pay":{"pay_play":0}}`, false},
+	}
+	for _, tc := range cases {
+		track := convertTrack(obj(json.RawMessage(tc.body)))
+		if got := track.VIP(); got != tc.want {
+			t.Fatalf("%s: VIP = %v, want %v", tc.body, got, tc.want)
+		}
+	}
+}
+
 // Singer album responses use albumMid, which must survive to artwork and album navigation.
 func TestSingerAlbumMID(t *testing.T) {
 	album := convertAlbum(obj(json.RawMessage(`{"albumID":87495226,"albumMid":"fixtureAlbum","albumName":"Fixture"}`)))

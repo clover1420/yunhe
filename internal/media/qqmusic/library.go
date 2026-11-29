@@ -108,7 +108,42 @@ func DailySongs() ([]Track, error) {
 	if code, ok := data["code"]; ok && string(code) != "0" {
 		return nil, fmt.Errorf("qqmusic: daily songs code %s", code)
 	}
-	return convertTracks(objects(data, "songlist")), nil
+	return fillTrackDetails(convertTracks(objects(data, "songlist"))), nil
+}
+
+// sparseTrack reports a song whose entry lacks what playback or the quality
+// badge needs, so its details are fetched as QQMusicapi's resolver does.
+func sparseTrack(t Track) bool {
+	return t.MID == "" || t.MediaMID == "" || t.Duration == 0 ||
+		t.Size128 == 0 && t.Size320 == 0 && t.SizeFLAC == 0 && t.SizeHiRes == 0
+}
+
+// fillTrackDetails replaces the sparse entries with their details, leaving
+// the rest and keeping the order; entries that cannot be filled stay as they
+// are, for the page to show rather than lose.
+func fillTrackDetails(tracks []Track) []Track {
+	var ids []int64
+	for _, t := range tracks {
+		if sparseTrack(t) {
+			ids = append(ids, t.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return tracks
+	}
+	details, _ := SongDetails(ids)
+	byID := make(map[int64]Track, len(details))
+	for _, t := range details {
+		if !sparseTrack(t) {
+			byID[t.ID] = t
+		}
+	}
+	for i, t := range tracks {
+		if d, ok := byID[t.ID]; ok {
+			tracks[i] = d
+		}
+	}
+	return tracks
 }
 
 func LikedIDs(uid int64) ([]int64, error) {

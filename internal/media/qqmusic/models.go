@@ -31,6 +31,7 @@ type Track struct {
 	Album       Album      `json:"al"`
 	Duration    int64      `json:"dt"`
 	Fee         int        `json:"fee"`
+	Pay         *Pay       `json:"pay,omitempty"`
 	Alias       []string   `json:"alia"`
 	Reason      string     `json:"reason"`
 	Privilege   *Privilege `json:"privilege"`
@@ -56,6 +57,14 @@ type Privilege struct {
 	Pl int   `json:"pl"`
 }
 
+// Pay is QQ Music's rights record for one song: whether playing or downloading
+// it needs a paid membership.
+type Pay struct {
+	PayPlay   int `json:"pay_play"`
+	PayDown   int `json:"pay_down"`
+	PayStatus int `json:"pay_status"`
+}
+
 func (t *Track) ArtistNames() string {
 	names := make([]string, len(t.Artists))
 	for i, a := range t.Artists {
@@ -65,6 +74,12 @@ func (t *Track) ArtistNames() string {
 }
 func (t *Track) Playable() bool {
 	return t.Privilege == nil || t.Privilege.St >= 0 && t.Privilege.Pl > 0
+}
+
+// VIP reports a song QQ Music sells: a membership song by its fee, or paid
+// playback by its newer pay record.
+func (t *Track) VIP() bool {
+	return t.Fee == 1 || t.Pay != nil && t.Pay.PayPlay > 0
 }
 func (t *Track) Length() time.Duration { return time.Duration(t.Duration) * time.Millisecond }
 func (t *Track) URL() string {

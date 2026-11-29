@@ -9,7 +9,7 @@ import (
 	"lilt/internal/media/qqmusic"
 )
 
-// The count on the comments' tab holds the last song's while the next
+// The count by the comments' bubble holds the last song's while the next
 // one's loads, for it to roll from one to the other, and goes once the
 // next song turns out to have none.
 func TestCommentCountHoldsWhileLoading(t *testing.T) {
@@ -17,28 +17,28 @@ func TestCommentCountHoldsWhileLoading(t *testing.T) {
 	a.comments = commentState{track: 2, loaded: true, total: 128}
 	tt.Frame()
 	a.pl.Next()
-	a.comments = commentState{track: 3, loading: true}
+	a.comments = commentState{track: 3, loading: true, last: 128}
 	tt.Frame()
-	if _, ok := tt.Find("评论 128"); !ok {
+	if !tt.HasText("128") {
 		t.Fatal("the count went as the next song's loads")
 	}
 	a.comments.loading, a.comments.loaded, a.comments.total = false, true, 96
 	tt.Frame()
-	if _, ok := tt.Find("评论 96"); !ok {
+	if !tt.HasText("96") || tt.HasText("128") {
 		t.Error("the count did not change once loaded")
 	}
 	a.pl.Next()
 	a.comments = commentState{track: 1, loaded: true}
 	tt.Advance(time.Second)
 	tt.Frame()
-	if _, ok := tt.Find("评论"); !ok {
+	if tt.HasText("96") {
 		t.Error("a song without comments shows a count")
 	}
 }
 
 // Now Playing shows an episode's comments, the episode's and not its
-// audio's, under a tab of their own beside what it is about, which stays
-// chosen as the frames go.
+// audio's, from the bubble by the heart, with what it is about chosen as
+// the frames go.
 func TestEpisodeComments(t *testing.T) {
 	asked := make(chan string, 4)
 	threadComments = func(thread string, offset, limit int) (*qqmusic.Comments, error) {

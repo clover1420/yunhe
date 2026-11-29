@@ -1,8 +1,6 @@
 package app
 
 import (
-	"time"
-
 	"github.com/egoist/mygo/ui"
 
 	"lilt/internal/media/art"
@@ -24,6 +22,7 @@ type commentState struct {
 	hot     []qqmusic.Comment
 	latest  []qqmusic.Comment
 	total   int
+	last    int // the count of the song before, shown while this one's loads
 	more    bool
 	loaded  bool
 	loading bool
@@ -35,12 +34,13 @@ type commentState struct {
 const commentPage = 30
 
 // commentsFor makes the comments those of tr, loading their first page
-// once it changed: Now Playing does it as it shows, for the count on the
-// pane's tab.
+// once it changed: Now Playing does it as it shows, for the count by the
+// bubble.
 func (a *app) commentsFor(tr *qqmusic.Track) *commentState {
 	cs := &a.comments
 	if cs.track != tr.ID {
-		*cs = commentState{track: tr.ID, thread: tr.Thread()}
+		last := a.commentCount()
+		*cs = commentState{track: tr.ID, thread: tr.Thread(), last: last}
 		a.loadComments()
 	}
 	return cs
@@ -84,24 +84,17 @@ func (a *app) loadComments() {
 	}()
 }
 
-// commentsTab names the comments' pane, with how many there are.
-func (a *app) commentsTab() string {
-	if n := a.commentCount(); n > 0 {
-		return "评论 " + count(n)
-	}
-	return "评论"
-}
-
-// commentCount is the count the comments' tab shows: the last song's
-// while the next one's loads, so that it rolls from one to the other.
+// commentCount is the count by the comments' bubble: the last song's
+// while the next one's loads, so that it does not go as the song changes.
 func (a *app) commentCount() int {
-	switch cs := &a.comments; {
+	cs := &a.comments
+	switch {
 	case cs.loaded:
 		return cs.total
 	case cs.err != "":
 		return 0
 	}
-	return a.tabCount.n
+	return cs.last
 }
 
 // commentFeed is the comments as the Now Playing views read them.
@@ -110,63 +103,12 @@ type commentFeed struct{ a *app }
 func (f commentFeed) Hot() []qqmusic.Comment    { return f.a.comments.hot }
 func (f commentFeed) Latest() []qqmusic.Comment { return f.a.comments.latest }
 func (f commentFeed) Total() int                { return f.a.comments.total }
+func (f commentFeed) Count() int                { return f.a.commentCount() }
 func (f commentFeed) More() bool                { return f.a.comments.more }
 func (f commentFeed) Loaded() bool              { return f.a.comments.loaded }
 func (f commentFeed) Loading() bool             { return f.a.comments.loading }
 func (f commentFeed) Err() string               { return f.a.comments.err }
 func (f commentFeed) Scroll() *ui.ScrollState   { return &f.a.comments.scroll }
-
-// rollState is a count as it rolls from one value to another.
-type rollState struct {
-	n    int
-	up   bool       // whether it went up, last it changed
-	exit *ui.Motion // where the characters shown go as it changes
-}
-
-// rollLine is how far a character rolls, about a line of the tab's text.
-const rollLine = 16
-
-// rollCount shows n as text, each character in a slot of its own, as
-// the wheels of a counter: one that changes rolls out as the next rolls
-// in, upward as n grows and downward as it shrinks, the others staying.
-func rollCount(c *ui.Context, st *rollState, n int, text string, fg ui.Color) {
-	if n != st.n {
-		st.up = n > st.n
-		dir := float32(1)
-		if !st.up {
-			dir = -1
-		}
-		if st.exit != nil {
-			// The characters shown leave from this frame on, which first
-			// knows the way.
-			st.exit.Y = -dir * rollLine
-		}
-		st.n, st.exit = n, &ui.Motion{}
-	}
-	dir := float32(1)
-	if !st.up {
-		dir = -1
-	}
-	chars := []rune(text)
-	// Clipped to its line, a character leaves out of sight.
-	ui.Row(c).ClipY().Children(func() {
-		for i, ch := range chars {
-			// Slots go by their place from the right, as the wheels of a
-			// counter do: the units are always the last.
-			k := len(chars) - 1 - i
-			roll := ui.Animation{Spring: ui.SpringOptions{Duration: 420 * time.Millisecond, Bounce: 0.15}, Delay: time.Duration(k) * 30 * time.Millisecond}
-			slot := ui.Box(c.Key(k)).Transition(ui.ElementTransition{
-				Animation: &roll, Size: true,
-				Enter: &ui.Motion{Y: dir * rollLine, Collapse: true},
-				Exit:  &ui.Motion{Collapse: true},
-			})
-			slot.Children(func() {
-				ui.Text(c.Key(ch), string(ch)).FontSize(13).FontWeight(600).FontFeatures("tnum").TextColor(fg).
-					Transition(ui.ElementTransition{Animation: &roll, Colors: true, Enter: &ui.Motion{Y: dir * rollLine}, Exit: st.exit})
-			})
-		}
-	})
-}
 
 // toggleCommentLike likes a comment, or unlikes it, at once in the app and
 // then with NetEase, which may refuse: it goes back then. Signed out, it
