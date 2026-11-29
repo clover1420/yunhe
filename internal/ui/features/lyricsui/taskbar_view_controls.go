@@ -74,7 +74,11 @@ func (d *Taskbar) ControlsView(c *ui.Context) {
 			})
 		})
 		ui.Column(c).Gap(0).Children(func() {
-			transport.Scrubber(c, pl, d.Settings.ProgressEffectMode(), &d.Scrub, theme.Neutral(dark, 8), text.Alpha(0.75), 14, theme.Accent(dark, 9)).FillWidth()
+			accent := theme.Accent(dark, 9)
+			if cover, ok := d.coverAccent(); ok {
+				accent = cover
+			}
+			transport.Scrubber(c, pl, d.Settings.ProgressEffectMode(), &d.Scrub, theme.Neutral(dark, 8), text.Alpha(0.75), 14, accent).FillWidth()
 			position := pl.Position()
 			if d.Scrub.Active || d.Scrub.Held {
 				position = transport.Secs(d.Scrub.V)

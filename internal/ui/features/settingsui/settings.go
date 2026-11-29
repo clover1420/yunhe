@@ -367,7 +367,7 @@ func content(c *ui.Context, d Deps) {
 				d.Changed()
 			}
 		})
-		row("主题色跟随封面", "按钮与高亮使用当前歌曲封面的颜色，而不是选择的主题色", func() {
+		row("主题色跟随封面", "窗口、按钮与高亮使用当前歌曲封面的颜色，桌面歌词也随封面", func() {
 			if ui.Switch(c.Key("accent-cover"), &s.AccentCover).Label("主题色跟随封面").Changed() {
 				d.Changed()
 			}

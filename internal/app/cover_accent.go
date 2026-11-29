@@ -47,6 +47,14 @@ func (a *app) applyTheme(c *ui.Context) palette {
 	if a.settings.AccentCover {
 		if accent, ok := a.coverAccent(); ok {
 			base = accent
+			// The window and the sidebar take a breath of the cover, so its
+			// color covers the interface rather than marking a few controls.
+			bg, side := float32(0.2), float32(0.26)
+			if p.Dark {
+				bg, side = 0.14, 0.18
+			}
+			p.Bg = p.Bg.Mix(accent, bg)
+			p.Sidebar = p.Sidebar.Mix(accent, side)
 		}
 	}
 	p.Accent = base

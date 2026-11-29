@@ -26,6 +26,17 @@ type Deps struct {
 	RefreshTray  func()
 	SetEnabled   func(bool)
 	SaveSettings func()
+	// CoverAccent is the accent the cover playing gives, when the listener
+	// follows it: the lyrics and the taskbar's controls take it.
+	CoverAccent func() (ui.Color, bool)
+}
+
+// coverAccent is the accent of the cover playing, if it gives one.
+func (d Deps) coverAccent() (ui.Color, bool) {
+	if d.CoverAccent == nil {
+		return ui.Color{}, false
+	}
+	return d.CoverAccent()
 }
 
 // DesktopLyricsWidth is the default width of the desktop lyrics panel.

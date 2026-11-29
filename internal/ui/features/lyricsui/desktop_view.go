@@ -146,14 +146,14 @@ func desktopLyricWake(content desktopLyricContent, position time.Duration) time.
 }
 
 type desktopLyricViewState struct {
-	track                 int64
-	mid                   string
-	revision              uint64
-	current, previous     desktopLyricContent
-	changed, rowChanged   time.Time
-	seen                  time.Time
-	position              time.Duration
-	initialized           bool
+	track               int64
+	mid                 string
+	revision            uint64
+	current, previous   desktopLyricContent
+	changed, rowChanged time.Time
+	seen                time.Time
+	position            time.Duration
+	initialized         bool
 }
 
 type desktopLyricBlend struct {
@@ -258,6 +258,12 @@ func (d *Desktop) View(c *ui.Context) {
 	blend := state.blend(c)
 	reveal := state.rowReveal(c, content.activeRow, content.secondaryLine.Timed)
 	color := DesktopLyricsColor(d.Settings.DesktopLyricsColor)
+	if d.Settings.DesktopLyricsColor == "" {
+		if accent, ok := d.coverAccent(); ok {
+			// A shade of the cover, light enough to read on any desktop.
+			color = theme.Paper.Mix(accent, 0.45)
+		}
+	}
 	family := d.Settings.LyricsFont
 	if family == "" {
 		family = c.Theme().Font

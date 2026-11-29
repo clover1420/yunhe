@@ -63,15 +63,25 @@ func (a *app) view(c *ui.Context) {
 				return
 			}
 			side := ui.Column(c).Width(sidebarWidth)
+			// The sidebar takes a breath of the cover as the page does, in
+			// whichever surface it shows.
+			accent, follows := a.coverAccent()
+			follows = follows && a.settings.AccentCover
+			tint := func(base ui.Color, amount float32) ui.Color {
+				if follows {
+					return base.Mix(accent, amount)
+				}
+				return base
+			}
 			switch {
 			case a.settings.SidebarVibrancy() == mygo.VibrancyNone:
-				side.Background(neutral(p.Dark, 3))
+				side.Background(tint(neutral(p.Dark, 3), 0.18))
 			case !c.Vibrancy():
 				side.Background(p.Sidebar)
 			case a.acrylicSidebar(c):
 				// Neutral frost quiets the desktop's color while leaving the
 				// system acrylic visible beneath.
-				side.Background(neutral(p.Dark, 2).Alpha(0.5))
+				side.Background(tint(neutral(p.Dark, 2), 0.16).Alpha(0.5))
 			}
 			side.Children(func() { a.sidebar(c) })
 			// Keyed, so that a popover of the sidebar opening or closing

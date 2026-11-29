@@ -2,6 +2,7 @@ package app
 
 import (
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
 
 	"lilt/internal/ui/features/lyricsui"
 )
@@ -40,6 +41,12 @@ func (a *app) lyricsDeps() lyricsui.Deps {
 		RefreshTray:  a.refreshLyricsTray,
 		SetEnabled:   a.setDesktopLyricsEnabled,
 		SaveSettings: func() { a.settings.Save() },
+		CoverAccent: func() (ui.Color, bool) {
+			if !a.settings.AccentCover {
+				return ui.Color{}, false
+			}
+			return a.coverAccent()
+		},
 	}
 }
 
