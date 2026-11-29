@@ -140,7 +140,7 @@ func likedCollectionHeader(c *ui.Context, d LikedDeps, id int64) {
 			meta = "专辑暂不可用"
 		}
 	}
-	CollectionHeader(c, d.Card, pl, "收藏", meta, func() {
+	actions := func() {
 		if d.Route.Tab == 1 {
 			info := d.Albums()
 			appui.PillButton(c.Key("refresh-liked-albums"), appui.IconReload, "刷新", p.Hover.Over(p.Bg), p.Text).
@@ -162,5 +162,19 @@ func likedCollectionHeader(c *ui.Context, d LikedDeps, id int64) {
 				}
 				d.Player.PlayQueue(pl.Tracks, FirstPlayable(pl.Tracks))
 			})
-	})
+	}
+	// The liked collection has no cover of its own: the album art of its
+	// first song stands for it.
+	cover := pl
+	if len(pl.Tracks) > 0 && pl.Tracks[0].Album.PicURL != "" {
+		shown := *pl
+		shown.CoverURL = pl.Tracks[0].Album.PicURL
+		shown.PicURL = ""
+		cover = &shown
+	}
+	if d.Route.Tab == 1 {
+		CollectionHeader(c, d.Card, cover, "收藏", meta, actions)
+		return
+	}
+	CollectionHeaderWithCovers(c, d.Card, cover, "收藏", meta, actions)
 }

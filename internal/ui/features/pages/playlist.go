@@ -75,7 +75,7 @@ func PlaylistHeader(c *ui.Context, d PlaylistDeps, pl *qqmusic.Playlist) {
 	if pl.PlayCount > 0 {
 		meta = append(meta, appui.Plays(pl.PlayCount)+" 次播放")
 	}
-	CollectionHeader(c, d.Card, pl, kind, strings.Join(meta, " · "), func() {
+	CollectionHeaderWithCovers(c, d.Card, pl, kind, strings.Join(meta, " · "), func() {
 		if appui.PillButton(c.Key("play"), appui.IconPlay, "播放", p.Accent, p.OnAccent).Clicked() {
 			if d.Player.Shuffle() {
 				d.Player.ToggleShuffle()

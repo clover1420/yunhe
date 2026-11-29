@@ -521,7 +521,7 @@ func DailyPage(c *ui.Context, d DailyDeps) {
 		p := d.Palette
 		ui.Row(c).Gap(28).AlignItems(ui.End).Padding(0, 0, 26, 0).Children(func() {
 			DailyArt(c, d, now, 212)
-			ui.Column(c).Gap(8).Children(func() {
+			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(8).Children(func() {
 				ui.Text(c, "每日推荐").FontSize(12).FontWeight(600).TextColor(p.Accent)
 				ui.Text(c, "每日歌曲推荐").FontSize(30).FontWeight(800).LetterSpacing(-0.6)
 				if loading {
@@ -544,6 +544,7 @@ func DailyPage(c *ui.Context, d DailyDeps) {
 					}
 				})
 			})
+			CoverStackTracks(c, Deps{Palette: d.Palette, Art: d.Art}, songs)
 		})
 	}
 	if loading {

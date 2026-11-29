@@ -206,6 +206,17 @@ func ChartCard(c *ui.Context, d Deps, pl *qqmusic.Playlist) {
 // CollectionHeader keeps collection artwork, metadata and actions aligned
 // across content types.
 func CollectionHeader(c *ui.Context, d Deps, pl *qqmusic.Playlist, kind, meta string, actions func()) {
+	collectionHeader(c, d, pl, kind, meta, actions, false)
+}
+
+// CollectionHeaderWithCovers is CollectionHeader with the covers of the
+// collection's first songs fanned out beside it, as a playlist's page shows
+// them.
+func CollectionHeaderWithCovers(c *ui.Context, d Deps, pl *qqmusic.Playlist, kind, meta string, actions func()) {
+	collectionHeader(c, d, pl, kind, meta, actions, true)
+}
+
+func collectionHeader(c *ui.Context, d Deps, pl *qqmusic.Playlist, kind, meta string, actions func(), stack bool) {
 	p := d.Palette
 	ui.Row(c).Gap(28).AlignItems(ui.End).Padding(0, 0, 26, 0).Children(func() {
 		ui.Box(c).Size(212, 212).Radius(14).Shadow(0, 18, 40, -10, p.CardShade).Children(func() {
@@ -218,5 +229,8 @@ func CollectionHeader(c *ui.Context, d Deps, pl *qqmusic.Playlist, kind, meta st
 			d.Description(c, pl.Description)
 			ui.Row(c).Height(36).Gap(10).Margin(10, 0, 0, 0).Children(actions)
 		})
+		if stack {
+			CoverStack(c, d, pl)
+		}
 	})
 }

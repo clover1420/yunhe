@@ -52,6 +52,9 @@ func (a *app) likesDeps() likes.Deps {
 			for _, pl := range a.mine {
 				if pl.SpecialType == 5 {
 					a.invalidatePlaylist(pl.ID)
+					// Its first song may have changed: ask the sidebar's
+					// cover for it again.
+					delete(a.likedCoverAsked, pl.ID)
 					if a.route.Page == pagePlaylist && a.route.ID == pl.ID {
 						a.loadPlaylist(pl.ID, false)
 					}

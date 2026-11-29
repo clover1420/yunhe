@@ -6,6 +6,29 @@ import (
 	"lilt/internal/media/qqmusic"
 )
 
+// sidebarCover is what stands for a playlist in the sidebar. The liked
+// songs have no cover of their own: their first song's album art stands for
+// them, asked for once so it shows before their page is opened.
+func (a *app) sidebarCover(pl *qqmusic.Playlist) string {
+	if pl.SpecialType != 5 {
+		return pl.Cover()
+	}
+	if full := a.playlists[pl.ID]; full != nil && len(full.Tracks) > 0 {
+		if url := full.Tracks[0].Album.PicURL; url != "" {
+			return url
+		}
+	}
+	if a.profile != nil && a.pl != nil && a.pl.Cache != nil &&
+		!a.likedCoverAsked[pl.ID] && !a.loadingPl[pl.ID] && a.plErr[pl.ID] == "" {
+		if a.likedCoverAsked == nil {
+			a.likedCoverAsked = map[int64]bool{}
+		}
+		a.likedCoverAsked[pl.ID] = true
+		a.loadPlaylist(pl.ID, false)
+	}
+	return pl.Cover()
+}
+
 // myPlaylists lists the listener's playlists under a header that opens
 // and closes them: those they made, if mine, with a button to make one
 // and a menu to rename them.
@@ -45,7 +68,7 @@ func (a *app) myPlaylists(c *ui.Context, title string, lists []qqmusic.Playlist,
 		b := ui.ButtonBase(c.Key(pl.ID)).Height(34).PaddingX(7).Gap(10).Radius(8).AlignItems(ui.Center).Justify(ui.Start).FocusRing(false).Label(pl.Name)
 		a.styleSidebarItem(c, b, selected)
 		b.Children(func() {
-			a.cover(c, pl.Cover(), 80, 22, 5)
+			a.cover(c, a.sidebarCover(pl), 80, 22, 5)
 			ui.Text(c, pl.Name).FontSize(13).TextColor(p.Text).SingleLine().Shrink(1).MinWidth(0)
 		})
 		if mine && pl.SpecialType != 5 {

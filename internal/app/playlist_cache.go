@@ -42,6 +42,7 @@ func (a *app) resetPlaylistCacheState() {
 	a.playAfterPl = map[int64]bool{}
 	a.loadingPl = map[int64]bool{}
 	a.plErr = map[int64]string{}
+	a.likedCoverAsked = map[int64]bool{}
 }
 
 func (a *app) touchPlaylist(id int64) {

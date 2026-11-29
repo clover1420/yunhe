@@ -118,7 +118,8 @@ type app struct {
 	playAfterPl     map[int64]bool
 	loadingPl       map[int64]bool
 	plErr           map[int64]string
-	postFn          func(func()) // test hook for main-thread callbacks without a window
+	likedCoverAsked map[int64]bool // liked playlists asked for a first-song cover
+	postFn          func(func())   // test hook for main-thread callbacks without a window
 	artists         map[int64]*artistData
 	artistTab       int // what an artist's page lists: artistHot, artistLatest, artistAlbums or artistEvents
 	albums          map[int64]*albumData
@@ -319,18 +320,20 @@ func Run() error {
 	}
 	moveOldData()
 	a := &app{
-		playlists:  map[int64]*qqmusic.Playlist{},
-		loadingPl:  map[int64]bool{},
-		plErr:      map[int64]string{},
-		artists:    map[int64]*artistData{},
-		albums:     map[int64]*albumData{},
-		users:      map[int64]*userData{},
-		podcasts:   map[int64]*podcastData{},
-		podcastTab: &podcastTab{},
-		searches:   map[route]*searchData{},
-		lyricAt:    -1,
-		queueAt:    -1,
-		cacheUsed:  -1,
+		playlists: map[int64]*qqmusic.Playlist{},
+		loadingPl: map[int64]bool{},
+		plErr:     map[int64]string{},
+
+		likedCoverAsked: map[int64]bool{},
+		artists:         map[int64]*artistData{},
+		albums:          map[int64]*albumData{},
+		users:           map[int64]*userData{},
+		podcasts:        map[int64]*podcastData{},
+		podcastTab:      &podcastTab{},
+		searches:        map[route]*searchData{},
+		lyricAt:         -1,
+		queueAt:         -1,
+		cacheUsed:       -1,
 	}
 	a.useUpdater()
 	mygo.App.SetLanguages(appLanguage)
