@@ -44,7 +44,8 @@ func (d *Taskbar) View(c *ui.Context) {
 	}
 	if content.text != "" && (content.index >= 0 || d.Player.Instrumental()) {
 		reveal := state.rowReveal(c, content.activeRow, content.secondaryLine.Timed)
-		layout := makeTaskbarLyricLayoutWithFont(c, content, position, d.Dark, height, reveal, family)
+		ink := taskbarLyricInk(d.Dark, d.lyricAccent(d.Dark))
+		layout := makeTaskbarLyricLayoutWithFont(c, content, position, d.Dark, height, reveal, family, ink)
 		available := max(1, width-left-6)
 		activeLine := content.line
 		activeWidth := layout.width
@@ -62,7 +63,7 @@ func (d *Taskbar) View(c *ui.Context) {
 			progress := min(1, float32(elapsed)/float32(DesktopFade))
 			eased := 1 - (1-progress)*(1-progress)*(1-progress)
 			offset = height * (1 - eased)
-			previous = makeTaskbarLyricLayoutWithFont(c, state.previous, position, d.Dark, height, 1, family)
+			previous = makeTaskbarLyricLayoutWithFont(c, state.previous, position, d.Dark, height, 1, family, ink)
 			c.After(min(time.Second/60, DesktopFade-elapsed))
 		}
 		root.Draw(func(p *ui.Painter, r ui.Rect) {
@@ -73,9 +74,9 @@ func (d *Taskbar) View(c *ui.Context) {
 			// Move whole blocks through a fixed viewport, keeping the two lines
 			// together and preventing outgoing text from drawing over the cover.
 			if offset > 0 {
-				previous.draw(p, viewport, d.Dark, offset-height, rightAligned)
+				previous.draw(p, viewport, d.Dark, offset-height, rightAligned, ink)
 			}
-			layout.draw(p, viewport, d.Dark, offset, rightAligned)
+			layout.draw(p, viewport, d.Dark, offset, rightAligned, ink)
 		})
 		if playing {
 			next := desktopLyricWake(content, position)
@@ -209,16 +210,16 @@ func MakeLayout(c *ui.Context, content desktopLyricContent, position time.Durati
 }
 
 func makeTaskbarLyricLayoutAt(c *ui.Context, content desktopLyricContent, position time.Duration, dark bool, height float32, rowReveal float32) taskbarLyricLayout {
-	return makeTaskbarLyricLayoutWithFont(c, content, position, dark, height, rowReveal, c.Theme().Font)
+	return makeTaskbarLyricLayoutWithFont(c, content, position, dark, height, rowReveal, c.Theme().Font, theme.Neutral(dark, 12))
 }
 
-func makeTaskbarLyricLayoutWithFont(c *ui.Context, content desktopLyricContent, position time.Duration, dark bool, height float32, rowReveal float32, family string) taskbarLyricLayout {
+func makeTaskbarLyricLayoutWithFont(c *ui.Context, content desktopLyricContent, position time.Duration, dark bool, height float32, rowReveal float32, family string, ink ui.Color) taskbarLyricLayout {
 	if content.text == "" {
 		return taskbarLyricLayout{}
 	}
 	layout := retainedTaskbarLyricLayout(c, content, dark, height, family)
 	layout.activeRow = content.activeRow
-	color := theme.Neutral(dark, 12)
+	color := ink
 	if layout.words != nil {
 		layout.wordColors = make([]ui.Color, len(content.line.Words))
 		if content.activeRow == 1 {
@@ -290,6 +291,26 @@ func taskbarLyricSingleLine(text string) string {
 	return strings.NewReplacer("\r\n", " ", "\r", " ", "\n", " ", "\t", " ").Replace(text)
 }
 
+// lyricAccent is the color the lyrics take: the theme's accent, or the cover
+// playing when the listener follows it.
+func (d Deps) lyricAccent(dark bool) ui.Color {
+	if cover, ok := d.coverAccent(); ok {
+		return cover
+	}
+	return theme.AccentPreset(d.Settings.Accent, dark)
+}
+
+// taskbarLyricInk is the words' color over the taskbar: the text's own color
+// with a breath of the accent, so the lyrics follow the theme and still read
+// on either a light or a dark taskbar.
+func taskbarLyricInk(dark bool, accent ui.Color) ui.Color {
+	base := theme.Neutral(dark, 12)
+	if dark {
+		return base.Mix(accent, 0.6)
+	}
+	return base.Mix(accent, 0.45)
+}
+
 // Keep the sung word visible and leave short sentences left aligned. The clamp is
 // shared by the original and translation so seeking never leaves stale scroll.
 func taskbarLyricOffset(width, available, progressX float32) float32 {
@@ -311,7 +332,7 @@ func taskbarLyricDrawX(x, available, width, progressX float32, rightAligned bool
 	return x + taskbarLyricOffset(width, available, progressX)
 }
 
-func (layout taskbarLyricLayout) draw(p *ui.Painter, r ui.Rect, dark bool, offsetY float32, rightAligned bool) {
+func (layout taskbarLyricLayout) draw(p *ui.Painter, r ui.Rect, dark bool, offsetY float32, rightAligned bool, ink ui.Color) {
 	if layout.text == nil {
 		return
 	}
@@ -323,10 +344,10 @@ func (layout taskbarLyricLayout) draw(p *ui.Painter, r ui.Rect, dark bool, offse
 		for _, offset := range []ui.Point{{X: -0.5}, {X: 0.5}, {Y: -0.5}, {Y: 0.5}} {
 			p.TextLayout(layout.outline, x+offset.X, y+offset.Y, outline)
 		}
-		p.TextLayoutColors(layout.text, x, y, theme.Neutral(dark, 12), layout.wordColors)
+		p.TextLayoutColors(layout.text, x, y, ink, layout.wordColors)
 		if layout.secondary != nil {
 			w, progressX := layout.secondaryWidth, layout.secondaryWidth*layout.progress
-			color := theme.Neutral(dark, 12)
+			color := ink
 			if layout.preview {
 				progressX = layout.secondaryProgressX
 				alpha := layout.secondaryAlpha
