@@ -14,7 +14,7 @@ mygo_windows_*.syso
 /docs/plans/
 
 debug.log
-RELEASING.md
+/RELEASING.md
 
 # Local development configuration
 /AGENTS.md
