@@ -1,8 +1,10 @@
 package app
 
 import (
+	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/egoist/mygo"
@@ -71,4 +73,121 @@ func moveDir(old, dir string) {
 			os.MkdirAll(dir, 0o700)
 		}
 	}
+}
+
+// installDataDir is the folder beside the executable that keeps the user
+// data, so that it stays with the installed app.
+const installDataDir = "data"
+
+// useInstallData keeps the user data beside the executable, where the
+// installer puts the app, instead of the system's per-user config
+// directory. It must run after moveOldData, and before anything reads the
+// data.
+func useInstallData() {
+	if runtime.GOOS == "darwin" || mygo.IsDev() {
+		// A macOS bundle is signed and must not change, and under mygo dev
+		// the executable is built in a temporary directory.
+		return
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return
+	}
+	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = resolved
+	}
+	useDataBeside(filepath.Dir(exe))
+}
+
+// useDataBeside keeps the user data in installDir/data when that is
+// writable, moving what the default directory holds there once. A directory
+// that cannot be written, as an install beside Program Files, keeps the
+// default.
+func useDataBeside(installDir string) {
+	target := filepath.Join(installDir, installDataDir)
+	if err := os.MkdirAll(target, 0o700); err != nil {
+		return
+	}
+	probe, err := os.CreateTemp(target, ".write-check-*")
+	if err != nil {
+		return
+	}
+	probe.Close()
+	os.Remove(probe.Name())
+
+	from, err := mygo.App.Path(mygo.PathUserData)
+	if err != nil || from == target {
+		return
+	}
+	if entries, err := os.ReadDir(target); err == nil && len(entries) == 0 {
+		moveData(from, target)
+	}
+	mygo.App.SetPath(mygo.PathUserData, target)
+}
+
+// moveData moves each entry of from into to, keeping entries to already
+// has, and removes from once it is empty.
+func moveData(from, to string) {
+	entries, err := os.ReadDir(from)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		src := filepath.Join(from, entry.Name())
+		dst := filepath.Join(to, entry.Name())
+		if _, err := os.Lstat(dst); err == nil {
+			continue
+		}
+		if err := os.Rename(src, dst); err != nil {
+			// Another drive: copy the entry over instead.
+			if err := copyEntry(src, dst); err != nil {
+				continue
+			}
+			os.RemoveAll(src)
+		}
+	}
+	os.Remove(from)
+}
+
+// copyEntry copies the file or directory src to dst.
+func copyEntry(src, dst string) error {
+	info, err := os.Stat(src)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return copyFile(src, dst, info.Mode())
+	}
+	if err := os.MkdirAll(dst, info.Mode().Perm()); err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(src)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if err := copyEntry(filepath.Join(src, entry.Name()), filepath.Join(dst, entry.Name())); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// copyFile copies src to dst with mode.
+func copyFile(src, dst string, mode os.FileMode) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, mode.Perm())
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		out.Close()
+		os.Remove(dst)
+		return err
+	}
+	return out.Close()
 }

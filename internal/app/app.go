@@ -318,6 +318,7 @@ func Run() error {
 		return nil
 	}
 	moveOldData()
+	useInstallData()
 	a := &app{
 		playlists: map[int64]*qqmusic.Playlist{},
 		loadingPl: map[int64]bool{},
