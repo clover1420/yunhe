@@ -44,7 +44,9 @@ MYGO_UPDATER_PRIVATE_KEY="$(cat "$APPDATA/mygo/update-keys/mygo-update.key")" \
   go tool mygo build -platform "windows/amd64,windows/arm64"
 ```
 
-不注入也能打包，但不会生成签名更新包、`update-*.json` 和差分包。正式发布由推送 `vX.Y.Z` tag 触发 `.github/workflows/release.yml`：先跑 `go build` / `mygo vet` / `go test`，再三平台构建并上传到草稿 Release，草稿需要手动转正；CI 里已配置同名 Secret。
+不注入也能打包，但不会生成签名更新包与 `update-*.json`。
+
+正式发布由推送 `vX.Y.Z` 标签触发 `.github/workflows/release.yml`，三平台全部构建成功后自动发布。版本号与更新日志要求、CI 流程、签名密钥与常见失败见 [自动发布](docs/releasing.md)。
 
 ## 致谢
 

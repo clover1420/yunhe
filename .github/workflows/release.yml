@@ -1,7 +1,7 @@
 # Pushing a tag such as v0.2.0 builds the apps of macOS, Windows and
-# Linux, signs their updates, and uploads them to a draft
-# release of the tag, which is published by hand: installed apps update
-# to it then.
+# Linux, signs their updates, and uploads them to a draft release of the
+# tag. Once every platform has uploaded, the release is published: installed
+# apps update to it then.
 name: Release
 
 on:
@@ -69,3 +69,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
         run: go tool mygo build -platform "${{ matrix.platform }}" -upload
+
+  # A failed platform leaves the draft unpublished for inspection.
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false
