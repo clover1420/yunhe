@@ -205,10 +205,11 @@ func (a *app) dailyPicks(c *ui.Context, songs []qqmusic.Track) {
 }
 
 const (
-	artistHot    = pages.ArtistHot
-	artistLatest = pages.ArtistLatest
-	artistAlbums = pages.ArtistAlbums
-	artistEvents = pages.ArtistEvents
+	artistHot     = pages.ArtistHot
+	artistLatest  = pages.ArtistLatest
+	artistWikiTab = pages.ArtistWiki
+	artistAlbums  = pages.ArtistAlbums
+	artistEvents  = pages.ArtistEvents
 )
 
 func (a *app) artistDeps() pages.ArtistDeps {
@@ -225,16 +226,20 @@ func (a *app) artistDeps() pages.ArtistDeps {
 			}
 			return pages.ArtistInfo{
 				Profile: d.profile, Loading: d.loading, Err: d.err,
+				Followed: d.profile != nil && d.profile.Followed, Following: d.following,
 				Latest: d.latest, LatestLoading: d.latestLoading, LatestErr: d.latestErr,
 				Albums: d.albums, AlbumsLoaded: d.albumsPage.loaded,
 				AlbumsLoading: d.albumsPage.loading, AlbumsMore: d.albumsPage.more,
 				AlbumsErr: d.albumsPage.err,
+				Wiki:      d.wiki, WikiOpen: d.wikiOpen, WikiErr: d.wikiErr,
 			}
 		},
-		Load:       a.loadArtist,
-		LoadLatest: a.loadLatest,
-		LoadAlbums: a.loadAlbums,
-		Centered:   a.centered,
+		Load:         a.loadArtist,
+		LoadLatest:   a.loadLatest,
+		LoadAlbums:   a.loadAlbums,
+		ToggleFollow: a.toggleFollow,
+		ToggleWiki:   a.toggleArtistWiki,
+		Centered:     a.centered,
 		Skeleton: func(c *ui.Context) {
 			s := a.pageShimmer(c)
 			a.trackSkeleton(c, s, true, func(c *ui.Context) { a.artistHeaderSkeleton(c, s) })

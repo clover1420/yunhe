@@ -1,6 +1,11 @@
 package qqmusic
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"errors"
+	"strconv"
+	"strings"
+)
 
 // SingerBrief is a singer as QQ's lists show them.
 type SingerBrief struct {
@@ -149,16 +154,17 @@ func SingerPageHeader(mid string) (*SingerHomepage, error) {
 // SingerDetail is a singer's introduction, as QQ writes it.
 type SingerDetail struct {
 	SingerBrief
-	Area        string   `json:"area"`
-	Description string   `json:"desc"`
-	Tag         string   `json:"tag"`
-	Identity    string   `json:"identity"`
-	Instrument  string   `json:"instrument"`
-	Genre       string   `json:"genre"`
-	ForeignName string   `json:"foreignName"`
-	Birthday    string   `json:"birthday"`
-	Wiki        string   `json:"wiki"`
-	Pics        []string `json:"pics"`
+	Area        string      `json:"area"`
+	Description string      `json:"desc"`
+	Tag         string      `json:"tag"`
+	Identity    string      `json:"identity"`
+	Instrument  string      `json:"instrument"`
+	Genre       string      `json:"genre"`
+	ForeignName string      `json:"foreignName"`
+	Birthday    string      `json:"birthday"`
+	Wiki        string      `json:"wiki"`
+	WikiPage    *SingerWiki `json:"-"`
+	Pics        []string    `json:"pics"`
 }
 
 // SingerDetails returns the introductions of singers, by their MIDs.
@@ -168,7 +174,8 @@ func SingerDetails(mids []string) ([]SingerDetail, error) {
 		"ex_singer": 1, "pic": 1, "photos": 1,
 	}
 	var data object
-	if err := rpc("music.musichallSinger.SingerInfoInter", "GetSingerDetail", param, &data); err != nil {
+	// The wiki refuses a signed-in client: ask as a signed-out one.
+	if err := rpcAnonymous("music.musichallSinger.SingerInfoInter", "GetSingerDetail", param, &data); err != nil {
 		return nil, err
 	}
 	var out []SingerDetail
@@ -184,7 +191,13 @@ func SingerDetails(mids []string) ([]SingerDetail, error) {
 			Genre:       text(ex, "genre"),
 			ForeignName: text(ex, "foreign_name", "foreignName"),
 			Birthday:    text(ex, "birthday"),
-			Wiki:        text(o, "wiki"),
+			Wiki:        strings.TrimSpace(text(o, "wiki")),
+		}
+		if d.Wiki != "" {
+			d.WikiPage = parseSingerWiki(d.Wiki)
+			if d.WikiPage != nil {
+				d.WikiPage.URL = text(basic, "wikiurl")
+			}
 		}
 		if pic := obj(o["pic"]); pic != nil {
 			d.Pics = append(d.Pics, text(pic, "pic"))
@@ -210,6 +223,83 @@ func SimilarArtists(mid string, number int) ([]SingerBrief, error) {
 		return nil, err
 	}
 	return parseSingerBriefs(objects(data, "singerlist")), nil
+}
+
+// singerFavoriteOwner is the account a singer's follow status belongs to.
+func singerFavoriteOwner() (Session, any, error) {
+	s, err := signedSession()
+	if err != nil {
+		return s, nil, err
+	}
+	owner, err := strconv.ParseInt(s.MusicID, 10, 64)
+	if err != nil || owner <= 0 {
+		return s, nil, errors.New("QQ 音乐登录凭证缺少账号标识，请重新登录")
+	}
+	if owner <= 1<<53-1 {
+		return s, owner, nil
+	}
+	return s, s.MusicID, nil
+}
+
+// ArtistFollowed reads, by MID, whether the listener signed in follows a
+// singer.
+func ArtistFollowed(mid string) (bool, error) {
+	_, owner, err := singerFavoriteOwner()
+	if err != nil {
+		return false, err
+	}
+	var data object
+	if err := rpc("music.musicasset.SingerFavRead", "IsSingerFan", map[string]any{"uin": owner, "v_singerMid": []string{mid}}, &data); err != nil {
+		return false, err
+	}
+	raw, ok := obj(data["m_fan"])[mid]
+	if !ok || string(raw) == "null" {
+		return false, errors.New("QQ 音乐未返回歌手关注状态")
+	}
+	var followed bool
+	if json.Unmarshal(raw, &followed) != nil {
+		return false, errors.New("QQ 音乐未返回歌手关注状态")
+	}
+	return followed, nil
+}
+
+// FollowArtist follows an artist, or unfollows them, then confirms the
+// resulting status.
+func FollowArtist(id int64, follow bool) error {
+	s, err := signedSession()
+	if err != nil {
+		return err
+	}
+	mid := artistMID(id)
+	if mid == "" {
+		profile, err := ArtistDetail(id)
+		if err != nil {
+			return err
+		}
+		mid = profile.Artist.MID
+	}
+	if mid == "" {
+		return errors.New("qqmusic: artist MID missing")
+	}
+	if current, err := ArtistFollowed(mid); err == nil && current == follow {
+		return nil
+	}
+	method := "CancelFavSinger"
+	if follow {
+		method = "FavSinger"
+	}
+	var data object
+	if err := rpc("music.musicasset.SingerFavWrite", method, map[string]any{"uin": s.MusicID, "v_singerMid": []string{mid}}, &data); err != nil {
+		return err
+	}
+	current, err := ArtistFollowed(mid)
+	if err != nil {
+		return err
+	}
+	if current != follow {
+		return errors.New("QQ 音乐未确认歌手关注状态")
+	}
+	return nil
 }
 
 // AlbumBrief is an album as a singer's page lists them.

@@ -138,20 +138,41 @@ func rpcWithCommContext(ctx context.Context, module, method string, param any, o
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, musicuURL, bytes.NewReader(b))
+	cookie := ""
+	if s.MusicKey != "" {
+		cookie = "uin=" + s.MusicID + "; qqmusic_uin=" + s.MusicID + "; qm_keyst=" + s.MusicKey + "; qqmusic_key=" + s.MusicKey
+	}
+	return rpcSend(ctx, module, method, b, out, headers, cookie)
+}
+
+// rpcAnonymous sends a request as a signed-out client. Some pages, as an
+// artist's wiki, refuse a signed-in client's request with code 104403.
+func rpcAnonymous(module, method string, param any, out any) error {
+	b, err := json.Marshal(map[string]any{
+		"comm":  map[string]any{"ct": 24, "cv": 0},
+		"req_0": map[string]any{"module": module, "method": method, "param": param},
+	})
+	if err != nil {
+		return err
+	}
+	return rpcSend(context.Background(), module, method, b, out, nil, "")
+}
+
+func rpcSend(ctx context.Context, module, method string, payload []byte, out any, headers map[string]string, cookie string) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, musicuURL, bytes.NewReader(payload))
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", UserAgent)
 	req.Header.Set("Referer", "https://y.qq.com/")
-	if s.MusicKey != "" {
-		req.Header.Set("Cookie", "uin="+s.MusicID+"; qqmusic_uin="+s.MusicID+"; qm_keyst="+s.MusicKey+"; qqmusic_key="+s.MusicKey)
+	if cookie != "" {
+		req.Header.Set("Cookie", cookie)
 	}
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
-	b, err = readHTTP(req)
+	b, err := readHTTP(req)
 	if err != nil {
 		return err
 	}

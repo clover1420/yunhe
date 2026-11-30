@@ -84,7 +84,6 @@ func FMTrash(int64) error                                      { return ErrUnsup
 func HeartMode(int64, int64, int64) ([]Track, error)           { return nil, ErrUnsupported }
 func LikeComment(string, int64, bool) error                    { return ErrUnsupported }
 func RecentPlays(int) ([]Play, error)                          { return nil, ErrUnsupported }
-func FollowArtist(int64, bool) error                           { return ErrUnsupported }
 func FollowedArtists() ([]ArtistProfile, error)                { return nil, ErrUnsupported }
 func Events(int64, int, int64) ([]Event, int64, bool, error)   { return nil, 0, false, ErrUnsupported }
 func SubscribePodcast(int64, bool) error                       { return ErrUnsupported }

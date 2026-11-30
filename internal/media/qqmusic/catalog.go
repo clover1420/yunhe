@@ -258,7 +258,7 @@ func ArtistDetail(id int64) (*ArtistProfile, error) {
 		a = mediaRegistry.artists[id]
 		mediaRegistry.RUnlock()
 	}
-	p := &ArtistProfile{Artist: a, Avatar: artistCover(a.MID), PicURL: artistCover(a.MID), BriefDesc: text(info, "desc", "description"), MusicSize: int(number(data, "total_song")), AlbumSize: int(number(data, "total_album")), Songs: songs}
+	p := &ArtistProfile{Artist: a, Avatar: artistCover(a.MID), PicURL: artistCover(a.MID), BriefDesc: text(info, "desc", "description"), MusicSize: int(number(data, "total_song")), AlbumSize: int(number(data, "total_album")), Followed: boolField(info, "followed"), Songs: songs}
 	return p, nil
 }
 func ArtistLatestSongs(id int64, limit int) ([]Track, error) {

@@ -70,6 +70,8 @@ var (
 	albumsBy          = qqmusic.ArtistAlbums
 	accountEvents     = qqmusic.Events
 	followArtist      = qqmusic.FollowArtist
+	artistWiki        = qqmusic.ArtistWiki
+	artistWikiByMID   = qqmusic.SingerWikiByMID
 )
 
 // artistData is what the app has of an artist: who they are, with their
@@ -88,6 +90,11 @@ type artistData struct {
 	eventsPage    paged
 	eventsBefore  int64 // the time of the last event loaded, the next page's start
 	following     bool  // a follow or unfollow is on its way
+	wiki          *qqmusic.SingerWiki
+	wikiLoading   bool
+	wikiLoaded    bool
+	wikiErr       string
+	wikiOpen      map[string]bool // the long entries of the wiki shown whole
 }
 
 // latestCount is how many of an artist's newest songs their page lists;
@@ -119,6 +126,9 @@ func (a *app) loadArtist(id int64) {
 		}
 	}
 	if d.profile != nil || d.loading {
+		if !d.wikiLoaded && !d.wikiLoading {
+			a.loadArtistWiki(id)
+		}
 		if a.artistTab == artistEvents && !d.eventsPage.loaded {
 			a.loadEvents(id)
 		}
@@ -134,12 +144,58 @@ func (a *app) loadArtist(id int64) {
 				return
 			}
 			d.profile = ar
+			// The encyclopedia is keyed by the MID the profile registered.
+			a.loadArtistWiki(id)
 			// Their events are their account's, which their profile names.
 			if a.artistTab == artistEvents && a.route == (route{Page: pageArtist, ID: id}) {
 				a.loadEvents(id)
 			}
 		})
 	}()
+}
+
+// loadArtistWiki loads an artist's encyclopedia once, for the sections
+// under their page's header.
+func (a *app) loadArtistWiki(id int64) {
+	d := a.artist(id)
+	if d.wikiLoaded || d.wikiLoading {
+		return
+	}
+	d.wikiLoading = true
+	// A profile already loaded, from a search or a list, names the MID
+	// without the registry being asked again.
+	mid := ""
+	if d.profile != nil {
+		mid = d.profile.Artist.MID
+	}
+	go func() {
+		var w *qqmusic.SingerWiki
+		var err error
+		if mid != "" {
+			w, err = artistWikiByMID(mid)
+		} else {
+			w, err = artistWiki(id)
+		}
+		a.post(func() {
+			d.wikiLoading = false
+			if err != nil {
+				d.wikiErr = "百科加载失败"
+				return
+			}
+			d.wikiLoaded = true
+			d.wiki = w
+		})
+	}()
+}
+
+// toggleArtistWiki shows a long wiki entry whole, or folds it again.
+func (a *app) toggleArtistWiki(id int64, key string) {
+	d := a.artist(id)
+	if d.wikiOpen == nil {
+		d.wikiOpen = map[string]bool{}
+	}
+	d.wikiOpen[key] = !d.wikiOpen[key]
+	a.redraw()
 }
 
 func (a *app) loadLatest(id int64) {
@@ -213,7 +269,7 @@ func (a *app) loadEvents(id int64) {
 }
 
 // toggleFollow follows an artist, or unfollows them, at once, going back if
-// NetEase refuses. Signed out, it asks the listener to sign in.
+// QQ refuses. Signed out, it asks the listener to sign in.
 func (a *app) toggleFollow(id int64) {
 	d := a.artist(id)
 	if d.profile == nil || d.following {
