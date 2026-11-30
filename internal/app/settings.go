@@ -99,11 +99,14 @@ func useInstallData() {
 	useDataBeside(filepath.Dir(exe))
 }
 
-// useDataBeside keeps the user data in installDir/data when that is
-// writable, moving what the default directory holds there once. A directory
-// that cannot be written, as an install beside Program Files, keeps the
-// default.
+// useDataBeside keeps the user data in installDir/data when that is an
+// installed app, moving what the default directory holds there once. A
+// folder that is not installed, as a build's output or a copy, keeps the
+// default: a rebuild or an update replaces it whole, data and all.
 func useDataBeside(installDir string) {
+	if _, err := os.Stat(filepath.Join(installDir, "Uninstall.exe")); err != nil {
+		return
+	}
 	target := filepath.Join(installDir, installDataDir)
 	if err := os.MkdirAll(target, 0o700); err != nil {
 		return

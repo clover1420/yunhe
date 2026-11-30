@@ -30,6 +30,10 @@ func TestInstallDataMovesDefaultData(t *testing.T) {
 	if err := os.MkdirAll(install, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	// As the installer leaves it.
+	if err := os.WriteFile(filepath.Join(install, "Uninstall.exe"), nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	useDataBeside(install)
 
 	dir, err := mygo.App.Path(mygo.PathUserData)
@@ -50,8 +54,35 @@ func TestInstallDataMovesDefaultData(t *testing.T) {
 	}
 }
 
-// The data already beside the executable is kept as it is, and the default
-// directory is left alone.
+// A folder that is not an installed app, as a build's output, keeps the
+// data in the default directory: a rebuild replaces it whole.
+func TestInstallDataIgnoresBuildDirectory(t *testing.T) {
+	t.Cleanup(func() { mygo.App.SetPath(mygo.PathUserData, "") })
+	root := t.TempDir()
+	from := filepath.Join(root, "config", mygo.App.Name())
+	if err := os.MkdirAll(from, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(from, "settings.json"), []byte(`{"volume":0.42}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	mygo.App.SetPath(mygo.PathUserData, from)
+
+	build := filepath.Join(root, "build", "windows-amd64")
+	if err := os.MkdirAll(build, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	useDataBeside(build)
+
+	dir, err := mygo.App.Path(mygo.PathUserData)
+	if err != nil || dir != from {
+		t.Fatalf("user data at %q, want %q (%v)", dir, from, err)
+	}
+	if _, err := os.Stat(filepath.Join(build, installDataDir)); !os.IsNotExist(err) {
+		t.Fatalf("a data folder was made beside the build: %v", err)
+	}
+}
+
 func TestInstallDataKeepsExistingData(t *testing.T) {
 	t.Cleanup(func() { mygo.App.SetPath(mygo.PathUserData, "") })
 	root := t.TempDir()
@@ -65,6 +96,12 @@ func TestInstallDataKeepsExistingData(t *testing.T) {
 	mygo.App.SetPath(mygo.PathUserData, from)
 
 	install := filepath.Join(root, "Programs", mygo.App.Name())
+	if err := os.MkdirAll(install, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(install, "Uninstall.exe"), nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	target := filepath.Join(install, installDataDir)
 	if err := os.MkdirAll(target, 0o700); err != nil {
 		t.Fatal(err)
