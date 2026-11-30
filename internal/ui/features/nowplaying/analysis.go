@@ -1287,7 +1287,7 @@ func anSmooth(k float32) float32 {
 
 // anLevels name QQ Music's levels as its app does.
 var anLevels = map[string]string{
-	"standard": "标准", "higher": "较高", "exhigh": "极高", "lossless": "无损", "hires": "Hi-Res",
+	"standard": "标准", "higher": "较高", "exhigh": "极高", "lossless": "无损", "hires": "Hi-Res", "master": "臻品母带",
 }
 
 // anSourceChips are what is known of where the song plays from, a chip

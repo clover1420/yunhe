@@ -71,8 +71,13 @@ func SongURLContext(ctx context.Context, id int64, level string) (*Stream, error
 	if sessionSnapshot().MusicKey != "" {
 		if Lossless(level) {
 			qualities = append([]quality{{"F000", "flac", "lossless", t.SizeFLAC}, {"M800", "mp3", "exhigh", t.Size320}}, qualities...)
-			if level == "hires" {
+			if level == "hires" || level == "master" {
 				qualities = append([]quality{{"RS01", "flac", "hires", t.SizeHiRes}}, qualities...)
+			}
+			if level == "master" {
+				// Master files have no reported size: the FLAC header below
+				// supplies it, like Hi-Res.
+				qualities = append([]quality{{"AI00", "flac", "master", 0}}, qualities...)
 			}
 		} else if level == "higher" || level == "exhigh" {
 			qualities = append([]quality{{"M800", "mp3", "exhigh", t.Size320}}, qualities...)
@@ -84,6 +89,7 @@ func SongURLContext(ctx context.Context, id int64, level string) (*Stream, error
 	}
 	guid := searchID()
 	for _, q := range qualities {
+		highRes := q.level == "hires" || q.level == "master"
 		var data struct {
 			SIP     []string `json:"sip"`
 			Entries []struct {
@@ -101,9 +107,10 @@ func SongURLContext(ctx context.Context, id int64, level string) (*Stream, error
 			param["platform"] = "20"
 		} else {
 			param["ctx"] = 0
-			if q.level == "hires" {
-				// The vkey server refuses RS01; the URL service serves it.
-				param["quality"] = "RS01"
+			if highRes {
+				// The vkey server refuses RS01 and AI00; the URL service
+				// serves them.
+				param["quality"] = q.prefix
 				param["platform"] = "23"
 				param["h5queryversion"] = 1
 			}
@@ -113,7 +120,7 @@ func SongURLContext(ctx context.Context, id int64, level string) (*Stream, error
 				return nil, prompt
 			}
 			var protocol *ProtocolError
-			if q.level == "hires" && errors.As(err, &protocol) {
+			if highRes && errors.As(err, &protocol) {
 				continue
 			}
 			return nil, err
@@ -126,12 +133,12 @@ func SongURLContext(ctx context.Context, id int64, level string) (*Stream, error
 			if err != nil {
 				return nil, err
 			}
-			if q.level == "hires" {
-				// QQ serves RS01 as an absolute aqqmusic.tc.qq.com link.
+			if highRes {
+				// QQ serves RS01 and AI00 as absolute tc.qq.com links.
 				if p.Host != "" && !validStreamDomain(entry.PURL) {
 					continue
 				}
-				if !strings.HasPrefix(path.Base(p.Path), "RS01") {
+				if !strings.HasPrefix(path.Base(p.Path), q.prefix) {
 					continue
 				}
 			} else if p.IsAbs() || p.Host != "" {
@@ -175,7 +182,7 @@ func SongURLContext(ctx context.Context, id int64, level string) (*Stream, error
 				streamURL = resolved.String()
 			}
 			size := q.size
-			if q.level == "hires" {
+			if highRes {
 				info, actualSize, err := inspectFLACStream(ctx, streamURL)
 				if errors.Is(err, ErrUnavailable) {
 					continue

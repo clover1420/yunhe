@@ -700,6 +700,8 @@ func qualityBadge(c *ui.Context, st *qqmusic.Stream) {
 		label = "无损"
 	case "hires":
 		label = "Hi-Res"
+	case "master":
+		label = "臻品母带"
 	}
 	if label == "" {
 		return

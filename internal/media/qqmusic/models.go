@@ -176,9 +176,9 @@ type Stream struct {
 }
 
 var ErrUnavailable = errors.New("QQ 音乐未提供此歌曲的播放链接，可能需要登录或相应会员权限")
-var Levels = []string{"standard", "higher", "exhigh", "lossless", "hires"}
+var Levels = []string{"standard", "higher", "exhigh", "lossless", "hires", "master"}
 
-func Lossless(level string) bool { return level == "lossless" || level == "hires" }
+func Lossless(level string) bool { return level == "lossless" || level == "hires" || level == "master" }
 
 type SearchType int
 

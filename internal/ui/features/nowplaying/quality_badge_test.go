@@ -17,6 +17,7 @@ func TestQualityBadgeUsesActualStreamLevel(t *testing.T) {
 		"exhigh":   "极高",
 		"lossless": "无损",
 		"hires":    "Hi-Res",
+		"master":   "臻品母带",
 	} {
 		st.Level = level
 		tt.Frame()
@@ -26,7 +27,7 @@ func TestQualityBadgeUsesActualStreamLevel(t *testing.T) {
 	}
 	st.Level = ""
 	tt.Frame()
-	for _, label := range []string{"标准", "较高", "极高", "无损", "Hi-Res"} {
+	for _, label := range []string{"标准", "较高", "极高", "无损", "Hi-Res", "臻品母带"} {
 		if _, ok := tt.Find(label); ok {
 			t.Fatalf("showed %s badge for an unknown level", label)
 		}

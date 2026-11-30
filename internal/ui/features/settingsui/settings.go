@@ -49,6 +49,7 @@ var QualityLevels = []struct{ Level, Label string }{
 	{"exhigh", "极高（320k）"},
 	{"lossless", "无损（FLAC）"},
 	{"hires", "Hi-Res（FLAC）"},
+	{"master", "臻品母带（FLAC）"},
 }
 
 // VolumeBalances are the ways the app balances loudness.
