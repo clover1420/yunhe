@@ -1,5 +1,7 @@
 package qqmusic
 
+import "time"
+
 // AlbumInfo is an album's page: what it is, who made it, and what it says
 // about itself.
 type AlbumInfo struct {
@@ -21,13 +23,18 @@ func AlbumInfoByMID(mid string) (*AlbumInfo, error) {
 	}
 	basic := obj(data["basicInfo"])
 	a := AlbumInfo{
-		AlbumProfile: AlbumProfile{Album: convertAlbum(basic)},
+		AlbumProfile: AlbumProfile{Album: convertAlbum(basic), Size: int(number(basic, "recordNum")), Description: text(basic, "desc")},
 		Description:  text(basic, "desc"),
 		Language:     int(number(basic, "language")),
 		Genre:        int(number(basic, "genre")),
 		AlbumType:    int(number(basic, "albumType")),
 		WikiURL:      text(basic, "wikiurl"),
 		Company:      text(obj(data["company"]), "name"),
+	}
+	if date := text(basic, "publishDate", "publish_date"); date != "" {
+		if t, err := time.Parse("2006-01-02", date); err == nil {
+			a.PublishTime = t.UnixMilli()
+		}
 	}
 	for _, s := range objects(obj(data["singer"]), "singerList") {
 		a.Artists = append(a.Artists, convertArtist(s))
@@ -43,7 +50,7 @@ func AlbumSongs(mid string, page, num int) ([]Track, int, error) {
 	if num <= 0 {
 		num = 10
 	}
-	param := map[string]any{"begin": (page - 1) * num, "num": num, "albumMid": mid}
+	param := map[string]any{"begin": (page - 1) * num, "num": num, "albumMid": mid, "order": 2}
 	var data object
 	if err := rpc("music.musichallAlbum.AlbumSongList", "GetAlbumSongList", param, &data); err != nil {
 		return nil, 0, err
@@ -78,5 +85,6 @@ func NewAlbums(area, page, num int) ([]AlbumProfile, int, error) {
 		}
 		out = append(out, a)
 	}
+	RememberAlbums(out)
 	return out, int(number(data, "total")), nil
 }

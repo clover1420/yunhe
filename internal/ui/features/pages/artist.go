@@ -199,10 +199,6 @@ func distinct(ss []string) []string {
 	return out
 }
 
-// wikiInlineLimit is how long a fact may be to sit in an artist's header;
-// longer ones go to their details.
-const wikiInlineLimit = 60
-
 // wikiFoldLimit is how long an entry may be to show whole under an artist's
 // header, and how many lines it shows before it is folded.
 const (
@@ -210,23 +206,37 @@ const (
 	wikiFoldLines = 6
 )
 
-// splitWikiFacts keeps the facts short enough for the header apart from the
-// long ones the sections show.
-func splitWikiFacts(entries []qqmusic.WikiEntry) (inline, long []qqmusic.WikiEntry) {
-	for _, e := range entries {
-		if utf8.RuneCountInString(e.Value) <= wikiInlineLimit {
-			inline = append(inline, e)
-		} else {
-			long = append(long, e)
+// headerFactKeys are the facts shown under an artist's name, in this order;
+// every other fact waits in their details.
+var headerFactKeys = []string{"外文名", "国籍", "职业", "生日"}
+
+// headerFactAliases are the spellings QQ uses for a header fact.
+var headerFactAliases = map[string][]string{
+	"生日": {"生日", "出生日期"},
+}
+
+// headerFacts picks the header facts from an artist's encyclopedia.
+func headerFacts(entries []qqmusic.WikiEntry) []qqmusic.WikiEntry {
+	var out []qqmusic.WikiEntry
+	for _, key := range headerFactKeys {
+		names := headerFactAliases[key]
+		if len(names) == 0 {
+			names = []string{key}
+		}
+		for _, e := range entries {
+			if slices.Contains(names, e.Key) {
+				out = append(out, e)
+				break
+			}
 		}
 	}
-	return inline, long
+	return out
 }
 
 // ArtistFacts shows an artist's encyclopedia facts across their header, as
 // "label: value" pairs that wrap.
 func ArtistFacts(c *ui.Context, p theme.Palette, entries []qqmusic.WikiEntry) {
-	inline, _ := splitWikiFacts(entries)
+	inline := headerFacts(entries)
 	if len(inline) == 0 {
 		return
 	}

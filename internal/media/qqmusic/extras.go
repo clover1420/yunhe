@@ -58,6 +58,9 @@ type Comment struct {
 		Nickname, AvatarURL string
 	}
 	Content    string
+	Picture    string // an attached picture
+	PicW, PicH int
+	EmoPic     string // a sticker comment's image
 	Time       int64
 	LikedCount int
 	Liked      bool
@@ -82,7 +85,6 @@ const (
 // QQ does not expose these NetEase contracts. The QQ UI omits their entries.
 func FMTrash(int64) error                                      { return ErrUnsupported }
 func HeartMode(int64, int64, int64) ([]Track, error)           { return nil, ErrUnsupported }
-func LikeComment(string, int64, bool) error                    { return ErrUnsupported }
 func RecentPlays(int) ([]Play, error)                          { return nil, ErrUnsupported }
 func FollowedArtists() ([]ArtistProfile, error)                { return nil, ErrUnsupported }
 func Events(int64, int, int64) ([]Event, int64, bool, error)   { return nil, 0, false, ErrUnsupported }

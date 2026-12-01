@@ -1,4 +1,4 @@
-﻿package qqmusic
+package qqmusic
 
 import (
 	"encoding/base64"
@@ -131,7 +131,7 @@ func TestLyricsRealWordTimes(t *testing.T) {
 						t.Error(err)
 						return
 					}
-					if request.Req.Module != "music.musichallSong.PlayLyricInfo" || request.Req.Method != "GetPlayLyricInfo" || request.Req.Param["songMID"] != "0039MnYb0qxYhV" || request.Req.Param["crypt"] != float64(1) || request.Req.Param["qrc"] != float64(1) || request.Req.Param["trans"] != float64(1) {
+					if request.Req.Module != "music.musichallSong.PlayLyricInfo" || request.Req.Method != "GetPlayLyricInfo" || request.Req.Param["songID"] != float64(97773) || request.Req.Param["crypt"] != float64(1) || request.Req.Param["qrc"] != float64(1) || request.Req.Param["trans"] != float64(1) {
 						t.Errorf("wrong QRC request: %+v", request.Req)
 					}
 					if identity.session.MusicKey == "" {

@@ -25,6 +25,19 @@ func (a *app) cover(c *ui.Context, url string, px int, size, radius float32) ui.
 	return box
 }
 
+// picture shows a comment's picture at w by h, its corners rounded.
+func (a *app) picture(c *ui.Context, url string, w, h, radius float32) ui.Element {
+	p := a.pal
+	box := ui.Box(c).Size(w, h).Radius(radius)
+	bmp := bitmap(a.art.Get(qqmusic.Sized(url, int(max(w, h)*2)), art.Cover))
+	in := artIn(box, bmp)
+	if in < 1 {
+		box.Background(p.Hover)
+	}
+	box.Children(func() { artImage(c, bmp, radius, in) })
+	return box
+}
+
 // paged is how a list loaded a page at a time is coming along.
 type paged struct {
 	loaded  bool // whether the first page came

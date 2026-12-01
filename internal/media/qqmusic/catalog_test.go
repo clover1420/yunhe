@@ -279,13 +279,10 @@ func TestArtistAlbumsKeepsWebIdentity(t *testing.T) {
 	}
 }
 
-// A private owned playlist's empty public response must fall back to the signed owner RPC.
+// A playlist reads through the official playlist-detail service, which
+// carries the account's encrypted ID.
 func TestPrivatePlaylistUsesOwnerRead(t *testing.T) {
 	withQQServer(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodGet {
-			_, _ = io.WriteString(w, `{"code":0,"cdlist":[]}`)
-			return
-		}
 		var request struct {
 			Req struct {
 				Module, Method string
@@ -293,8 +290,8 @@ func TestPrivatePlaylistUsesOwnerRead(t *testing.T) {
 			} `json:"req_0"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&request)
-		if request.Req.Method != "CgiGetDiss" || request.Req.Param["disstid"] != float64(123) || request.Req.Param["enc_host_uin"] != "encrypted-owner" {
-			t.Errorf("wrong owner read: %+v", request)
+		if request.Req.Module != "music.srfDissInfo.aiDissInfo" || request.Req.Method != "uniform_get_Dissinfo" || request.Req.Param["disstid"] != float64(123) || request.Req.Param["enc_host_uin"] != "encrypted-owner" || request.Req.Param["is_pc"] != float64(1) {
+			t.Errorf("wrong playlist read: %+v", request)
 		}
 		rpcReply(w, map[string]any{"dirinfo": map[string]any{"title": "Private"}, "total_song_num": 1, "songlist": []any{map[string]any{"id": 9, "mid": "privateSong", "title": "Track"}}, "hasmore": 0})
 	})
@@ -323,7 +320,7 @@ func TestSessionPlaylistRejectsInnerStatus(t *testing.T) {
 				if kind == "owner" {
 					_, err = ownedPlaylist(123)
 				} else {
-					_, err = authenticatedPlaylist(123)
+					_, err = playlistInfo(123)
 				}
 				if err == nil {
 					t.Fatal("rejected/malformed playlist accepted")

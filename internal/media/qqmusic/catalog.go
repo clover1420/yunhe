@@ -3,10 +3,10 @@ package qqmusic
 import (
 	"context"
 	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -80,35 +80,7 @@ func PlaylistDetail(id int64) (*Playlist, error) {
 	if isOwnedPlaylist(id) {
 		return ownedPlaylist(id)
 	}
-	var data object
-	err := cgi("/qzone/fcg-bin/fcg_ucc_getcdinfo_byids_cp.fcg", url.Values{"disstid": {strconv.FormatInt(id, 10)}, "type": {"1"}, "json": {"1"}, "utf8": {"1"}, "onlysong": {"0"}, "new_format": {"1"}}, &data)
-	if err != nil {
-		var protocol *ProtocolError
-		if !errors.As(err, &protocol) || protocol.Code != 10 || sessionSnapshot().MusicKey == "" {
-			return nil, err
-		}
-		return authenticatedPlaylist(id)
-	}
-	entries := objects(data, "cdlist")
-	if len(entries) == 0 {
-		if s := sessionSnapshot(); s.MusicKey != "" && s.EncryptUin != "" {
-			return ownedPlaylist(id)
-		}
-		return nil, fmt.Errorf("qqmusic: playlist %d not found", id)
-	}
-	info := entries[0]
-	p := &Playlist{ID: id, Name: text(info, "dissname", "title"), CoverURL: text(info, "logo", "picurl"), Description: text(info, "desc"), TrackCount: int(number(info, "total_song_num", "songnum")), PlayCount: float64(number(info, "visitnum", "listennum")), Tracks: convertTracks(objects(info, "songlist"))}
-	p.Creator.Nickname = text(info, "nickname", "nick")
-	p.Creator.UserID = number(info, "uin")
-	if len(p.Tracks) == 0 && p.TrackCount > 0 {
-		if s := sessionSnapshot(); s.MusicKey != "" && s.EncryptUin != "" {
-			return ownedPlaylist(id)
-		}
-	}
-	if p.TrackCount == 0 {
-		p.TrackCount = len(p.Tracks)
-	}
-	return p, nil
+	return playlistInfo(id)
 }
 
 // Private owned playlists can return a successful empty shell from the public CGI.
@@ -175,13 +147,19 @@ func playlistSongEntries(data object, module, method string) ([]object, error) {
 	return entries, nil
 }
 
-func authenticatedPlaylist(id int64) (*Playlist, error) {
+func playlistInfo(id int64) (*Playlist, error) {
+	s := sessionSnapshot()
 	var first object
 	var tracks []Track
 	var total int
 	for page := 0; page < 10; page++ {
+		param := map[string]any{
+			"disstid": id, "userinfo": 1, "tag": 1, "is_pc": 1,
+			"guid": searchID(), "song_begin": len(tracks), "song_num": 1000,
+			"enc_host_uin": s.EncryptUin,
+		}
 		var data object
-		if err := rpc("music.srfDissInfo.aiDissInfo", "uniform_get_Dissinfo", map[string]any{"disstid": id, "userinfo": 1, "tag": 1, "orderlist": 1, "song_begin": len(tracks), "song_num": 1000, "onlysonglist": 0, "enc_host_uin": ""}, &data); err != nil {
+		if err := rpc("music.srfDissInfo.aiDissInfo", "uniform_get_Dissinfo", param, &data); err != nil {
 			return nil, err
 		}
 		entries, err := playlistSongEntries(data, "music.srfDissInfo.aiDissInfo", "uniform_get_Dissinfo")
@@ -237,81 +215,94 @@ func songDetails(ctx context.Context, ids []int64) ([]Track, error) {
 	return out, nil
 }
 
-func artistSongs(id int64, sort, limit int) (object, []Track, error) {
+// artistSongs reads a singer's songs through the catalog service the
+// official client uses, hottest first unless order is 0 for latest, and how
+// many they have.
+func artistSongs(id int64, order, limit int) ([]Track, int, error) {
 	mid := artistMID(id)
 	if mid == "" {
-		return nil, nil, fmt.Errorf("qqmusic: artist MID missing for %d", id)
+		return nil, 0, fmt.Errorf("qqmusic: artist MID missing for %d", id)
 	}
+	param := map[string]any{"singerMid": mid, "order": order, "num": limit, "begin": 0}
 	var data object
-	err := rpc("music.web_singer_info_svr", "get_singer_detail_info", map[string]any{"sort": sort, "singermid": mid, "sin": 0, "num": limit}, &data)
-	return data, convertTracks(objects(data, "songlist")), err
+	if err := rpc("music.musichallSong.SongListInter", "GetSingerSongList", param, &data); err != nil {
+		return nil, 0, err
+	}
+	var entries []object
+	for _, entry := range objects(data, "songList") {
+		entries = append(entries, obj(entry["songInfo"]))
+	}
+	return convertTracks(entries), int(number(data, "totalNum")), nil
 }
 func ArtistDetail(id int64) (*ArtistProfile, error) {
-	data, songs, err := artistSongs(id, 5, 50)
+	mid := artistMID(id)
+	if mid == "" {
+		return nil, fmt.Errorf("qqmusic: artist MID missing for %d", id)
+	}
+	details, err := SingerDetails([]string{mid})
 	if err != nil {
 		return nil, err
 	}
-	info := obj(data["singer_info"])
-	a := convertArtist(info)
-	if a.ID == 0 {
+	var profile SingerDetail
+	if len(details) > 0 {
+		profile = details[0]
+	}
+	a := Artist{ID: id, MID: mid, Name: profile.Name}
+	if a.Name == "" {
 		mediaRegistry.RLock()
 		a = mediaRegistry.artists[id]
 		mediaRegistry.RUnlock()
 	}
-	p := &ArtistProfile{Artist: a, Avatar: artistCover(a.MID), PicURL: artistCover(a.MID), BriefDesc: text(info, "desc", "description"), MusicSize: int(number(data, "total_song")), AlbumSize: int(number(data, "total_album")), Followed: boolField(info, "followed"), Songs: songs}
+	songs, musicSize, err := artistSongs(id, 5, 50)
+	if err != nil {
+		return nil, err
+	}
+	albumSize := 0
+	if _, total, err := SingerAlbums(mid, 1, 1, 1, -1); err == nil {
+		albumSize = total
+	}
+	p := &ArtistProfile{Artist: a, Avatar: artistCover(a.MID), PicURL: artistCover(a.MID), BriefDesc: profile.Description, MusicSize: musicSize, AlbumSize: albumSize, Songs: songs}
 	return p, nil
 }
 func ArtistLatestSongs(id int64, limit int) ([]Track, error) {
-	_, tracks, err := artistSongs(id, 2, limit)
+	tracks, _, err := artistSongs(id, 2, limit)
 	return tracks, err
 }
 
 func AlbumDetail(id int64) (*AlbumProfile, error) {
-	q := url.Values{}
-	if mid := albumMID(id); mid != "" {
-		q.Set("albummid", mid)
-	} else {
-		q.Set("albumid", strconv.FormatInt(id, 10))
+	mid := albumMID(id)
+	if mid == "" {
+		return nil, fmt.Errorf("qqmusic: album MID missing for %d", id)
 	}
-	var body object
-	if err := cgi("/v8/fcg-bin/fcg_v8_album_info_cp.fcg", q, &body); err != nil {
+	info, err := AlbumInfoByMID(mid)
+	if err != nil {
 		return nil, err
 	}
-	data := obj(body["data"])
-	a := convertAlbum(data)
-	if a.ID == 0 {
-		a.ID = id
+	songs, total, err := AlbumSongs(mid, 1, 1000)
+	if err != nil {
+		return nil, err
 	}
-	p := &AlbumProfile{Album: a, Size: int(number(data, "total", "songnum")), Description: text(data, "desc"), Songs: convertTracks(objects(data, "list", "songlist"))}
-	p.Company = albumCompany(data)
+	p := &AlbumProfile{
+		Album: info.Album, Artists: info.Artists, PublishTime: info.PublishTime,
+		Size: info.Size, Description: info.Description, Company: info.Company, Songs: songs,
+	}
+	if p.ID == 0 {
+		p.ID = id
+	}
+	if p.Size == 0 {
+		p.Size = total
+	}
 	if p.Size == 0 {
 		p.Size = len(p.Songs)
-	}
-	for _, s := range objects(data, "singer") {
-		p.Artists = append(p.Artists, convertArtist(s))
 	}
 	if len(p.Artists) == 0 && len(p.Songs) > 0 {
 		p.Artists = p.Songs[0].Artists
 	}
-	if date := text(data, "aDate", "time_public"); date != "" {
-		if t, err := time.Parse("2006-01-02", date); err == nil {
-			p.PublishTime = t.UnixMilli()
-		}
+	switch strings.TrimSpace(p.Company) {
+	case "未确定", "未確定":
+		p.Company = ""
 	}
 	return p, nil
-}
-
-func albumCompany(data object) string {
-	for _, company := range []string{text(data, "company"), text(obj(data["company_new"]), "name")} {
-		company = strings.TrimSpace(strings.ReplaceAll(company, "\r\n", "\n"))
-		switch company {
-		case "", "未确定", "未確定":
-			continue
-		default:
-			return company
-		}
-	}
-	return ""
 }
 
 func ArtistAlbums(id int64, limit, offset int) ([]AlbumProfile, bool, error) {
@@ -332,6 +323,7 @@ func ArtistAlbums(id int64, limit, offset int) ([]AlbumProfile, bool, error) {
 		}
 		out = append(out, a)
 	}
+	RememberAlbums(out)
 	return out, offset+len(out) < int(number(data, "total")), nil
 }
 
@@ -345,6 +337,13 @@ func searchID() string {
 		b[0] = '1'
 	}
 	return string(b[:])
+}
+
+// searchToken is the PC search's per-request ID, an uppercase hex string.
+func searchToken() string {
+	var b [16]byte
+	_, _ = rand.Read(b[:])
+	return strings.ToUpper(hex.EncodeToString(b[:]))
 }
 
 // SearchFilterError distinguishes a suppressed response from a genuine empty search.
@@ -399,7 +398,11 @@ func searchMusicu(ctx context.Context, source SearchSource, query string, kind S
 		}
 	}
 	param := map[string]any{"query": query, "search_type": code, "num_per_page": limit, "page_num": offset/limit + 1}
-	if source != SearchDesktop {
+	if source == SearchDesktop {
+		// The PC client's search carries a group and a per-request search ID.
+		param["grp"], param["remoteplace"] = 1, "txt.newclient.history"
+		param["searchid"] = searchToken()
+	} else {
 		param["search_id"], param["remoteplace"] = searchID(), "search.android.keyboard"
 		param["highlight"], param["nqc_flag"], param["page_id"], param["grp"] = 0, 0, 1, 1
 	}
@@ -485,6 +488,10 @@ func decodeSearchEntries(entries []object, kind SearchType, total int, source Se
 			}
 			result.Artists = append(result.Artists, ArtistProfile{Artist: a, Avatar: pic, PicURL: pic, MusicSize: int(number(o, "songNum")), AlbumSize: int(number(o, "albumNum"))})
 		}
+	}
+	// An album page opens by numeric ID and needs the MID found here.
+	if len(result.Albums) > 0 {
+		RememberAlbums(result.Albums)
 	}
 	return result
 }

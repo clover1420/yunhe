@@ -24,17 +24,11 @@ func TestCommentExtras(t *testing.T) {
 		}
 		params[request.Req.Method] = request.Req.Param
 		switch request.Req.Method {
-		case "GetCmCount":
+		case "GetCommentCount":
 			rpcReply(w, map[string]any{
-				"response": map[string]any{
-					"biz_type": 1, "biz_id": "42", "biz_sub_type": 2,
-					"count": 1234, "count_ver": "v1", "count_view": "1234",
-					"related_id": "r1", "tip": "tip",
-					"icon_list": []any{map[string]any{
-						"txt": "热", "unique_id": "u1", "type": 1, "cmid": "c9", "is_dynamic": true,
-					}},
-				},
-				"cmTabType": 3,
+				"response_list": []any{map[string]any{
+					"biz_type": 1, "biz_id": "42", "biz_sub_type": 0, "count": 1234,
+				}},
 			})
 		case "GetHotCommentList":
 			rpcReply(w, map[string]any{
@@ -70,11 +64,12 @@ func TestCommentExtras(t *testing.T) {
 	setSession(Session{MusicID: "10001", MusicKey: "fake", LoginType: 2})
 
 	count, err := CommentCount(42, CommentBizSong, 0)
-	if err != nil || count.Count != 1234 || count.BizID != "42" || count.TabType != 3 || len(count.Icons) != 1 || !count.Icons[0].Dynamic {
+	if err != nil || count.Count != 1234 || count.BizID != "42" {
 		t.Fatalf("CommentCount = %+v, %v", count, err)
 	}
-	request, _ := params["GetCmCount"]["request"].(map[string]any)
-	if request["biz_id"] != "42" || request["biz_type"] != float64(1) || request["biz_sub_type"] != float64(2) {
+	list, _ := params["GetCommentCount"]["request_list"].([]any)
+	request, _ := list[0].(map[string]any)
+	if request["biz_id"] != "42" || request["biz_type"] != float64(1) || request["biz_sub_type"] != float64(0) {
 		t.Errorf("CommentCount sent %v", request)
 	}
 

@@ -31,28 +31,33 @@ func TestCommentsWebRPCAndCursor(t *testing.T) {
 				if request.Req.Module != "music.globalComment.CommentRead" || p["BizId"] != "42" || p["BizType"] != float64(1) || p["PageSize"] != float64(25) {
 					t.Errorf("wrong comments request: %+v", request)
 				}
-				if len(request.Comm) != 2 || request.Comm["ct"] != float64(24) || request.Comm["cv"] != float64(0) || r.Header.Get("Cookie") != "" {
-					t.Error("public comments inherited account identity")
+				if account.MusicKey == "" {
+					if request.Comm["ct"] != float64(24) || request.Comm["cv"] != float64(0) {
+						t.Error("anonymous comments sent an identity")
+					}
+				} else if request.Comm["authst"] == nil && request.Comm["uin"] == nil {
+					t.Error("signed comments lost account identity")
 				}
 				entries := []map[string]any{}
 				more := any(false)
 				switch request.Req.Method {
 				case "GetHotCommentList":
 					hotCalls++
-					if p["HotType"] != float64(1) || p["WithAirborne"] != float64(0) {
+					if p["HotType"] != float64(2) || p["WithAirborne"] != float64(1) {
 						t.Error("wrong hot comment parameters")
 					}
 					entries = append(entries, map[string]any{"CmId": "hot!opaque", "Content": "hot"})
 				case "GetNewCommentList":
 					newCalls++
-					if p["WithHot"] != float64(0) || p["FromCommentId"] != "" {
+					if p["WithHot"] != float64(1) || p["FromCommentId"] != "" {
 						t.Error("hot comments mixed into latest")
 					}
 					if newCalls == 1 {
 						if p["PageNum"] != float64(0) || p["LastCommentSeqNo"] != "" {
 							t.Error("first page has a stale cursor")
 						}
-						entries = append(entries, map[string]any{"CmId": "1!opaque", "SeqNo": "18446744073709551615", "Content": "one &amp; 二", "Nick": "listener", "Avatar": "https://fixture.invalid/avatar", "PubTime": 1700000000, "PraiseNum": 7})
+						entries = append(entries, map[string]any{"CmId": "1!opaque", "SeqNo": "18446744073709551615", "Content": "one &amp; 二", "Nick": "listener", "Avatar": "https://fixture.invalid/avatar", "PubTime": 1700000000, "PraiseNum": 7, "IsPraised": 1,
+							"Pic": "https://fixture.invalid/pic.jpeg", "PicSize": "1600x1200", "EmoPic": "https://fixture.invalid/emo.png", "Location": "广东"})
 						more = 1
 					} else {
 						if p["PageNum"] != float64(1) || p["LastCommentSeqNo"] != "18446744073709551615" || p["LastTotal"] != float64(2) || p["LastTotalVer"] != "1793343305312403406" {
@@ -74,7 +79,8 @@ func TestCommentsWebRPCAndCursor(t *testing.T) {
 				t.Fatalf("first page: %+v", first)
 			}
 			cm := first.Latest[0]
-			if cm.ID == 0 || cm.RemoteID != "1!opaque" || cm.Content != "one & 二" || cm.Time != 1700000000000 || cm.LikedCount != 7 || cm.User.Nickname != "listener" || cm.User.AvatarURL == "" {
+			if cm.ID == 0 || cm.RemoteID != "1!opaque" || cm.Content != "one & 二" || cm.Time != 1700000000000 || cm.LikedCount != 7 || !cm.Liked || cm.User.Nickname != "listener" || cm.User.AvatarURL == "" ||
+				cm.Picture != "https://fixture.invalid/pic.jpeg" || cm.PicW != 1600 || cm.PicH != 1200 || cm.EmoPic != "https://fixture.invalid/emo.png" || cm.IPLocation.Location != "广东" {
 				t.Fatalf("lost comment metadata: %+v", cm)
 			}
 			next, err := ThreadComments("42", 1, 30)
@@ -134,5 +140,46 @@ func TestPersonalRadioTrackIdentity(t *testing.T) {
 	}
 	if len(tracks) != 1 || tracks[0].MID != "qqRadioMid" || tracks[0].Duration != 120000 {
 		t.Fatalf("radio tracks: %+v", tracks)
+	}
+}
+
+// Praising a comment goes to the write service by its opaque remote ID, with
+// a different type to take the praise back.
+func TestLikeCommentSendsRemoteID(t *testing.T) {
+	commentIDs.Store(int64(42), "1!remote")
+	calls := 0
+	withQQServer(t, func(w http.ResponseWriter, r *http.Request) {
+		var request struct {
+			Req struct {
+				Module, Method string
+				Param          map[string]any
+			} `json:"req_0"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			t.Error(err)
+			return
+		}
+		calls++
+		op := float64(3)
+		if calls == 2 {
+			op = 4
+		}
+		if request.Req.Module != "GlobalComment.GlobalCommentWriteServer" || request.Req.Method != "UpdateHotComment" ||
+			request.Req.Param["comment_id"] != "1!remote" || request.Req.Param["type"] != op || request.Req.Param["uin"] != "123" {
+			t.Errorf("wrong like request: %+v", request)
+		}
+		rpcReply(w, nil)
+	})
+	setSession(Session{MusicID: "123", MusicKey: "fixture-key", LoginType: 2})
+	if err := LikeComment("42", 42, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := LikeComment("42", 42, false); err != nil {
+		t.Fatal(err)
+	}
+	// An unknown comment must not be guessed at.
+	commentIDs.Delete(int64(42))
+	if err := LikeComment("42", 42, true); err == nil {
+		t.Fatal("liked a comment without its remote ID")
 	}
 }

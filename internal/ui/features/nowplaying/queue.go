@@ -11,9 +11,9 @@ import (
 
 // QueueDeps are what the queue's list needs of the app it draws in.
 type QueueDeps struct {
-	Player      *player.Player
-	Cover       func(*ui.Context, string, int, float32, float32) ui.Element
-	ArtistLinks func(*ui.Context, *qqmusic.Track, ui.Color, ui.Color, ...bool) ui.Element
+	Player         *player.Player
+	Cover          func(*ui.Context, string, int, float32, float32) ui.Element
+	ArtistLinks    func(*ui.Context, *qqmusic.Track, ui.Color, ui.Color, ...bool) ui.Element
 	SongItems      func(*qqmusic.Track, int64) func(*ui.Menu)
 	QueueSongItems func(*qqmusic.Track, int) func(*ui.Menu)
 }

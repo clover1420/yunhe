@@ -1,4 +1,4 @@
-﻿package qqmusic
+package qqmusic
 
 import (
 	"os"
@@ -53,7 +53,7 @@ func TestLiveLyricsLineFallback(t *testing.T) {
 	setSession(Session{})
 	for _, mid := range []string{"003XGaNw3g8rjL", "001nnncU0VsH5O"} {
 		t.Run(mid, func(t *testing.T) {
-			lrc, trans, qrc, err := playLyrics(mid)
+			lrc, trans, qrc, err := playLyrics(Track{MID: mid})
 			if err != nil || lrc == "" || qrc != "" {
 				t.Fatalf("unexpected line-only response: lrc bytes=%d qrc bytes=%d error=%v", len(lrc), len(qrc), err)
 			}

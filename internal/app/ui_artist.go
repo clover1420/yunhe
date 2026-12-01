@@ -70,6 +70,7 @@ var (
 	albumsBy          = qqmusic.ArtistAlbums
 	accountEvents     = qqmusic.Events
 	followArtist      = qqmusic.FollowArtist
+	artistFollowed    = qqmusic.ArtistFollowed
 	artistWiki        = qqmusic.ArtistWiki
 	artistWikiByMID   = qqmusic.SingerWikiByMID
 )
@@ -126,6 +127,11 @@ func (a *app) loadArtist(id int64) {
 		}
 	}
 	if d.profile != nil || d.loading {
+		if d.profile != nil {
+			// Followed elsewhere, an artist's status may have changed since
+			// their page was last open.
+			a.loadArtistFollowed(id, d.profile)
+		}
 		if !d.wikiLoaded && !d.wikiLoading {
 			a.loadArtistWiki(id)
 		}
@@ -146,9 +152,30 @@ func (a *app) loadArtist(id int64) {
 			d.profile = ar
 			// The encyclopedia is keyed by the MID the profile registered.
 			a.loadArtistWiki(id)
+			a.loadArtistFollowed(id, ar)
 			// Their events are their account's, which their profile names.
 			if a.artistTab == artistEvents && a.route == (route{Page: pageArtist, ID: id}) {
 				a.loadEvents(id)
+			}
+		})
+	}()
+}
+
+// loadArtistFollowed fills in whether the listener follows an artist, which
+// their profile does not always say.
+func (a *app) loadArtistFollowed(id int64, ar *qqmusic.ArtistProfile) {
+	mid := ar.Artist.MID
+	if mid == "" {
+		return
+	}
+	go func() {
+		followed, err := artistFollowed(mid)
+		if err != nil {
+			return
+		}
+		a.post(func() {
+			if d := a.artist(id); !d.following && d.profile == ar {
+				ar.Followed = followed
 			}
 		})
 	}()

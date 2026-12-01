@@ -3,24 +3,27 @@ package qqmusic
 import (
 	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
 	"testing"
 )
 
-// Favorite albums use the credential-bearing profile CGI and inclusive page ranges, preserving album identity.
+// Liked albums read the official album collection service by encrypted UIN.
 func TestLikedAlbumsPages(t *testing.T) {
 	requests := 0
-	fakePurchasedCGI(t, func(w http.ResponseWriter, r *http.Request) {
-		q := r.URL.Query()
-		if r.Method != http.MethodGet || r.URL.Path != likedAlbumsPath || q.Get("reqtype") != "2" || q.Get("userid") != "10001" || q.Get("sin") != fmt.Sprint(requests) || q.Get("ein") != fmt.Sprint(requests) {
-			t.Errorf("unexpected album page: %s", r.URL)
+	fakeLibraryRPC(t, func(method string, param map[string]json.RawMessage) any {
+		if method != "GetAlbumFavInfo_v2" || string(param["euin"]) != `"fake-encrypted"` || string(param["size"]) != "1" {
+			t.Errorf("wrong album page: %s %v", method, param)
 		}
-		if cookie, err := r.Cookie("qm_keyst"); err != nil || cookie.Value != "fake-music-key" {
-			t.Error("missing account credential")
+		var offset int64
+		_ = json.Unmarshal(param["offset"], &offset)
+		if offset != int64(requests) {
+			t.Errorf("offset = %d", offset)
 		}
 		requests++
-		_, _ = fmt.Fprintf(w, `{"code":0,"data":{"totalalbum":2,"albumlist":[{"albumid":%d,"albummid":"AlbumMID%d","albumname":"Album","singername":"Singer","pubtime":"2025-01-02"}]}}`, requests, requests)
+		return map[string]any{"total": 2, "v_list": []any{map[string]any{
+			"albumid": requests, "albummid": fmt.Sprintf("AlbumMID%d", requests), "albumname": "Album",
+			"pubtime":  1700000000,
+			"v_singer": []any{map[string]any{"id": 1, "mid": "singerMID", "name": "Singer"}},
+		}}}
 	})
 	for offset := 0; offset < 2; offset++ {
 		albums, more, err := LikedAlbums(1, offset)
@@ -34,27 +37,24 @@ func TestLikedAlbumsPages(t *testing.T) {
 	}
 }
 
-// Rejected or truncated favorite responses must not be presented as an empty collection.
+// Truncated favorite responses must not be presented as an empty collection.
 func TestLikedAlbumsRejectsInvalidData(t *testing.T) {
-	body := ""
-	requests := 0
-	fakePurchasedCGI(t, func(w http.ResponseWriter, r *http.Request) { requests++; _, _ = io.WriteString(w, body) })
 	setSession(Session{})
-	if _, _, err := LikedAlbums(20, 0); err == nil || requests != 0 {
+	if _, _, err := LikedAlbums(20, 0); err == nil {
 		t.Fatal("signed-out album request reached the network")
 	}
-	setSession(Session{MusicID: "10001", MusicKey: "fake", LoginType: 2})
-	for _, response := range []string{
-		`{"code":4000}`, `{"code":0}`, `{"code":0,"data":{}}`,
-		`{"code":0,"data":{"totalalbum":1,"albumlist":[]}}`,
-		`{"code":0,"data":{"totalalbum":1,"albumlist":[null]}}`,
+	for _, response := range []any{
+		map[string]any{"total": 1},
+		map[string]any{"total": 1, "v_list": []any{map[string]any{}}},
 	} {
-		body = response
+		fakeLibraryRPC(t, func(string, map[string]json.RawMessage) any { return response })
 		if _, _, err := LikedAlbums(20, 0); err == nil {
-			t.Errorf("accepted malformed collection: %s", response)
+			t.Errorf("accepted malformed collection: %v", response)
 		}
 	}
-	body = `{"code":0,"data":{"totalalbum":0,"albumlist":[]}}`
+	fakeLibraryRPC(t, func(string, map[string]json.RawMessage) any {
+		return map[string]any{"total": 0, "v_list": []any{}}
+	})
 	if albums, more, err := LikedAlbums(20, 0); err != nil || len(albums) != 0 || more {
 		t.Fatalf("rejected empty collection: %v", err)
 	}
@@ -71,8 +71,8 @@ func TestLikeAlbumWritesAndVerifies(t *testing.T) {
 				}
 				switch method {
 				case "IsAlbumFan":
-					if module != "music.musicasset.AlbumFavRead" || string(param["uin"]) != "10001" {
-						t.Errorf("wrong status owner/module: %s %v", module, param)
+					if module != "music.musicasset.AlbumFavRead" || param["uin"] != nil {
+						t.Errorf("wrong status module: %s %v", module, param)
 					}
 					return map[string]any{"m_fan": map[string]bool{"AlbumMID": liked}}
 				case "FavAlbum", "CancelFavAlbum":

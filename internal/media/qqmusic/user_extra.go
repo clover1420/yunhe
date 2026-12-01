@@ -376,7 +376,7 @@ func UserFavoritePlaylists(euin string, page, num int) (*FavoritePlaylists, erro
 	}
 	param := map[string]any{"uin": euin, "offset": (page - 1) * num, "size": num}
 	var data object
-	if err := rpc("music.musicasset.PlaylistFavRead", "CgiGetPlaylistFavInfo", param, &data); err != nil {
+	if err := rpc("music.musicasset.PlaylistFavRead", "GetPlaylistFavInfo_v2", param, &data); err != nil {
 		return nil, err
 	}
 	pageData := &FavoritePlaylists{
@@ -437,7 +437,7 @@ func UserFavoriteAlbums(euin string, page, num int) (*FavoriteAlbums, error) {
 	}
 	param := map[string]any{"euin": euin, "offset": (page - 1) * num, "size": num}
 	var data object
-	if err := rpc("music.musicasset.AlbumFavRead", "CgiGetAlbumFavInfo", param, &data); err != nil {
+	if err := rpc("music.musicasset.AlbumFavRead", "GetAlbumFavInfo_v2", param, &data); err != nil {
 		return nil, err
 	}
 	pageData := &FavoriteAlbums{

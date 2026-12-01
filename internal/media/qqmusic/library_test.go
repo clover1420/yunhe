@@ -99,7 +99,7 @@ func TestUserPlaylistsPreservesNames(t *testing.T) {
 			return map[string]any{"v_playlist": []any{
 				map[string]any{"tid": 900, "dirId": 12, "dirName": "纯音乐"},
 			}}
-		case "CgiGetPlaylistFavInfo":
+		case "GetPlaylistFavInfo_v2":
 			return map[string]any{"v_list": []any{
 				map[string]any{"tid": 901, "name": "加州日暮 | 潜入打雷的浮华美梦", "logo": "https://example.com/cover.jpg", "songnum": 94},
 			}, "hasmore": 0}
@@ -131,6 +131,8 @@ func TestLikeWritesAndVerifies(t *testing.T) {
 		switch method {
 		case "get_song_detail_yqq":
 			return map[string]any{"track_info": map[string]any{"id": 42, "mid": "songmid42", "title": "Song"}}
+		case "GetPlaylistByUin":
+			return map[string]any{"v_playlist": []any{map[string]any{"tid": 901, "dirId": 201}}}
 		case "IsSongFanByMid":
 			return map[string]any{"m_fan": map[string]bool{"songmid42": liked}}
 		case "AddSonglist":
@@ -197,11 +199,16 @@ func TestPlaylistEditResolvesOwnedDirectory(t *testing.T) {
 func TestLikedIDsRejectsIncompletePaging(t *testing.T) {
 	reads := 0
 	fakeLibraryRPC(t, func(method string, param map[string]json.RawMessage) any {
-		if method != "CgiGetDiss" {
+		switch method {
+		case "GetPlaylistByUin":
+			return map[string]any{"v_playlist": []any{map[string]any{"tid": 901, "dirId": 201}}}
+		case "CgiGetDiss":
+			reads++
+			return map[string]any{"songlist": []any{map[string]any{"id": 42, "mid": "songmid42", "title": "Song"}}, "hasmore": 1, "total_song_num": 2}
+		default:
 			t.Errorf("unexpected method %s", method)
+			return nil
 		}
-		reads++
-		return map[string]any{"songlist": []any{map[string]any{"id": 42, "mid": "songmid42", "title": "Song"}}, "hasmore": 1, "total_song_num": 2}
 	})
 	if _, err := LikedIDs(10001); err == nil {
 		t.Fatal("accepted repeated incomplete page")

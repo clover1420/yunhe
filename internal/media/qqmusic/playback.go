@@ -99,6 +99,8 @@ func SongURLContext(ctx context.Context, id int64, level string) (*Stream, error
 		}
 		s := sessionSnapshot()
 		param := map[string]any{"filename": []string{q.prefix + t.MID + media + "." + q.extension}, "guid": guid, "songmid": []string{t.MID}, "songtype": []int{0}, "uin": s.MusicID}
+		// The URL service serves the unencrypted files this player decodes;
+		// the extended vkey service only hands out encrypted ones.
 		module, method := "music.vkey.GetVkey", "UrlGetVkey"
 		if s.MusicKey == "" {
 			module, method = "vkey.GetVkeyServer", "CgiGetVkey"
@@ -265,13 +267,13 @@ func Lyrics(id int64) (lrc, translation, timed string, err error) {
 	if err != nil {
 		return "", "", "", err
 	}
-	if lrc, translation, timed, err = playLyrics(t.MID); err == nil {
+	if lrc, translation, timed, err = playLyrics(t); err == nil {
 		return lrc, translation, timed, nil
 	}
 	return legacyLyrics(t)
 }
 
-func playLyrics(mid string) (lrc, translation, qrc string, err error) {
+func playLyrics(t Track) (lrc, translation, qrc string, err error) {
 	comm := map[string]any{"ct": 24, "cv": 0, "uin": "0", "format": "json"}
 	headers := map[string]string{"Cookie": "", "User-Agent": "Mozilla/5.0"}
 	if sessionSnapshot().valid() {
@@ -279,7 +281,31 @@ func playLyrics(mid string) (lrc, translation, qrc string, err error) {
 		// player does; the endpoint still works anonymously when signed out.
 		comm, headers = nil, nil
 	}
-	param := map[string]any{"songMID": mid, "crypt": 1, "ct": 24, "cv": 0, "lver": 0, "qrc": 1, "trans": 1, "roma": 0}
+	encode := func(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
+	// The PC client asks by song ID and sends the names the lyric file is
+	// indexed by, with the song's length in seconds.
+	param := map[string]any{
+		"songID":     t.ID,
+		"songName":   encode(t.Name),
+		"singerName": encode(t.ArtistNames()),
+		"albumName":  encode(t.Album.Name),
+		"interval":   int(t.Duration / 1000),
+		"crypt":      1,
+		"ct":         19,
+		"cv":         2271,
+		"lrc_t":      0,
+		"qrc":        1,
+		"qrc_t":      0,
+		"roma":       1,
+		"roma_t":     0,
+		"trans":      1,
+		"trans_t":    0,
+		"type":       0,
+	}
+	if t.MID != "" {
+		// A caller that knows only the MID still resolves through the old key.
+		param["songMID"] = t.MID
+	}
 	var data struct {
 		Lyric       string `json:"lyric"`
 		Translation string `json:"trans"`
@@ -303,7 +329,7 @@ func playLyrics(mid string) (lrc, translation, qrc string, err error) {
 	translation, err = decodeQRC(data.Translation)
 	if err != nil || translation != "" && !lyricTimeTag.MatchString(translation) {
 		// A bad translation must not discard the original's real word timings.
-		translation = lyricTranslation(mid)
+		translation = lyricTranslation(t.MID)
 	}
 	return lrc, translation, qrc, nil
 }

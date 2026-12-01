@@ -52,8 +52,14 @@ type HotkeyList struct {
 
 // SearchHotkeys returns QQ's trending search words.
 func SearchHotkeys() (HotkeyList, error) {
+	param := map[string]any{"search_id": ""}
+	if s := sessionSnapshot(); s.MusicID != "" {
+		if uin, err := strconv.ParseInt(s.MusicID, 10, 64); err == nil {
+			param["uin"] = uin
+		}
+	}
 	var data object
-	if err := rpc("music.musicsearch.HotkeyService", "GetHotkeyForQQMusicMobile", map[string]any{"search_id": searchID()}, &data); err != nil {
+	if err := rpc("tencent_musicsoso_hotkey.HotkeyService", "GetHotkeyForQQMusicPC", param, &data); err != nil {
 		return HotkeyList{}, err
 	}
 	out := HotkeyList{

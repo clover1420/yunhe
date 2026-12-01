@@ -3,7 +3,6 @@ package qqmusic
 import (
 	"encoding/json"
 	"errors"
-	"strconv"
 	"strings"
 )
 
@@ -217,7 +216,7 @@ func SimilarArtists(mid string, number int) ([]SingerBrief, error) {
 	if number <= 0 {
 		number = 10
 	}
-	param := map[string]any{"singerMid": mid, "number": number}
+	param := map[string]any{"singerMid": mid, "num": number}
 	var data object
 	if err := rpc("music.SimilarSingerSvr", "GetSimilarSingerList", param, &data); err != nil {
 		return nil, err
@@ -225,49 +224,36 @@ func SimilarArtists(mid string, number int) ([]SingerBrief, error) {
 	return parseSingerBriefs(objects(data, "singerlist")), nil
 }
 
-// singerFavoriteOwner is the account a singer's follow status belongs to.
-func singerFavoriteOwner() (Session, any, error) {
-	s, err := signedSession()
-	if err != nil {
-		return s, nil, err
-	}
-	owner, err := strconv.ParseInt(s.MusicID, 10, 64)
-	if err != nil || owner <= 0 {
-		return s, nil, errors.New("QQ 音乐登录凭证缺少账号标识，请重新登录")
-	}
-	if owner <= 1<<53-1 {
-		return s, owner, nil
-	}
-	return s, s.MusicID, nil
-}
-
-// ArtistFollowed reads, by MID, whether the listener signed in follows a
-// singer.
+// ArtistFollowed asks the concern service, by MID, whether the listener
+// signed in follows a singer. opertype 5 reads the status: a non-zero value
+// in map_singer_status means followed.
 func ArtistFollowed(mid string) (bool, error) {
-	_, owner, err := singerFavoriteOwner()
-	if err != nil {
+	if mid == "" {
+		return false, nil
+	}
+	if _, err := signedSession(); err != nil {
 		return false, err
+	}
+	param := map[string]any{
+		"vec_userinfo":     []map[string]any{{"usertype": 1, "userid": mid}},
+		"opertype":         5,
+		"encrypt_singerid": 1,
 	}
 	var data object
-	if err := rpc("music.musicasset.SingerFavRead", "IsSingerFan", map[string]any{"uin": owner, "v_singerMid": []string{mid}}, &data); err != nil {
+	if err := rpc("Concern.ConcernSystemServer", "cgi_qry_concern_status", param, &data); err != nil {
 		return false, err
 	}
-	raw, ok := obj(data["m_fan"])[mid]
-	if !ok || string(raw) == "null" {
-		return false, errors.New("QQ 音乐未返回歌手关注状态")
+	var status int
+	if raw, ok := obj(data["map_singer_status"])[mid]; ok {
+		_ = json.Unmarshal(raw, &status)
 	}
-	var followed bool
-	if json.Unmarshal(raw, &followed) != nil {
-		return false, errors.New("QQ 音乐未返回歌手关注状态")
-	}
-	return followed, nil
+	return status != 0, nil
 }
 
 // FollowArtist follows an artist, or unfollows them, then confirms the
 // resulting status.
 func FollowArtist(id int64, follow bool) error {
-	s, err := signedSession()
-	if err != nil {
+	if _, err := signedSession(); err != nil {
 		return err
 	}
 	mid := artistMID(id)
@@ -284,12 +270,19 @@ func FollowArtist(id int64, follow bool) error {
 	if current, err := ArtistFollowed(mid); err == nil && current == follow {
 		return nil
 	}
-	method := "CancelFavSinger"
-	if follow {
-		method = "FavSinger"
+	// The concern service follows with opertype 0 and unfollows with 1.
+	op := 0
+	if !follow {
+		op = 1
 	}
 	var data object
-	if err := rpc("music.musicasset.SingerFavWrite", method, map[string]any{"uin": s.MusicID, "v_singerMid": []string{mid}}, &data); err != nil {
+	param := map[string]any{
+		"opertype":         op,
+		"source":           0,
+		"userinfo":         map[string]any{"usertype": 1, "userid": mid},
+		"encrypt_singerid": 1,
+	}
+	if err := rpc("Concern.ConcernSystemServer", "cgi_concern_user_v2", param, &data); err != nil {
 		return err
 	}
 	current, err := ArtistFollowed(mid)
@@ -346,9 +339,9 @@ func SingerSongs(mid string, order, page, num int) ([]Track, int, error) {
 	if num <= 0 {
 		num = 10
 	}
-	param := map[string]any{"singerMid": mid, "order": order, "number": num, "begin": (page - 1) * num}
+	param := map[string]any{"singerMid": mid, "order": order, "num": num, "begin": (page - 1) * num}
 	var data object
-	if err := rpc("musichall.song_list_server", "GetSingerSongList", param, &data); err != nil {
+	if err := rpc("music.musichallSong.SongListInter", "GetSingerSongList", param, &data); err != nil {
 		return nil, 0, err
 	}
 	var entries []object
@@ -367,7 +360,7 @@ func SingerAlbums(mid string, order, page, num, filterType int) ([]AlbumBrief, i
 	if num <= 0 {
 		num = 10
 	}
-	param := map[string]any{"singerMid": mid, "order": order, "number": num, "begin": (page - 1) * num}
+	param := map[string]any{"singerMid": mid, "order": order, "num": num, "begin": (page - 1) * num}
 	if filterType >= 0 {
 		param["types"] = []int{filterType}
 	}
@@ -400,7 +393,7 @@ func SingerMVs(mid string, order, page, num, tagID int) ([]MV, int, error) {
 	if num <= 0 {
 		num = 10
 	}
-	param := map[string]any{"singermid": mid, "order": order, "count": num, "start": (page - 1) * num}
+	param := map[string]any{"singerid": 0, "singermid": mid, "order": order, "count": num, "start": (page - 1) * num}
 	if tagID >= 0 {
 		param["tagid"] = tagID
 	}

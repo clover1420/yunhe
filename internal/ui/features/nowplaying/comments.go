@@ -178,11 +178,22 @@ func commentRow(c *ui.Context, d Deps, cm *qqmusic.Comment, now time.Time) {
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, cm.User.Nickname).FontSize(13).FontWeight(600).TextColor(white.Alpha(0.6)).SingleLine().Shrink(1).MinWidth(0)
 				ui.Spacer(c)
-				if cm.LikedCount > 0 {
-					ui.Text(c, appui.Count(cm.LikedCount)+" 赞").FontSize(12).TextColor(white.Alpha(0.6))
-				}
+				commentLike(c, d, cm)
 			})
 			ui.Text(c, cm.Content).FontSize(15).LineHeight(1.55).TextColor(white.Alpha(0.92))
+			if cm.Picture != "" && d.Picture != nil {
+				w, h := float32(180), float32(180)
+				if cm.PicW > 0 && cm.PicH > 0 {
+					h = w * float32(cm.PicH) / float32(cm.PicW)
+					if h > 240 {
+						h, w = 240, 240*float32(cm.PicW)/float32(cm.PicH)
+					}
+				}
+				ui.Row(c).Children(func() { d.Picture(c, cm.Picture, w, h, 10) })
+			}
+			if cm.Content == "" && cm.EmoPic != "" && d.Picture != nil {
+				ui.Row(c).Children(func() { d.Picture(c, cm.EmoPic, 96, 96, 8) })
+			}
 			if len(cm.BeReplied) > 0 {
 				r := cm.BeReplied[0]
 				ui.Box(c).Padding(8, 12).Radius(12).Background(white.Alpha(0.07)).Children(func() {
@@ -201,29 +212,42 @@ func commentRow(c *ui.Context, d Deps, cm *qqmusic.Comment, now time.Time) {
 	})
 }
 
-// commentLike is a comment's thumb, with how many liked it, which likes it
-// or unlikes it: in red once liked.
+// commentLike is a comment's thumb, with how many liked it in a badge at
+// the icon's upper right, which likes it or unlikes it: in red once liked.
 func commentLike(c *ui.Context, d Deps, cm *qqmusic.Comment) {
 	label, fg := "赞", white.Alpha(0.42)
 	if cm.Liked {
 		label, fg = "取消赞", d.Accent
 	}
-	b := ui.ButtonBase(c).Gap(4).Padding(3, 6).Margin(-3, -6).Radius(999).AlignItems(ui.Center).FocusRing(false).Label(label)
-	if b.Hovered() && !cm.Liked {
-		fg = white.Alpha(0.75)
-	}
-	b.TextColor(b.AnimateColor("fg", fg, ui.Animation{Duration: 120 * time.Millisecond}))
-	b.Children(func() {
-		icon := appui.IconThumb
-		if cm.Liked {
-			icon = appui.IconThumbFill
+	const size float32 = 13
+	fs := max(9, size*0.44)
+	slot := 8 + size*0.76 + 2.5*fs + 2
+	fade := ui.Animation{Duration: 120 * time.Millisecond}
+	// The slot keeps room for the badge past the icon, so the row's right
+	// edge stays put as the count changes.
+	wrap := ui.Box(c).Width(slot).Height(size + 16)
+	wrap.Children(func() {
+		b := ui.ButtonBase(c).Size(size+16, size+16).Radius(8).Center().FocusRing(false).Label(label)
+		bg, lit := ui.Transparent, fg
+		if b.Hovered() && !cm.Liked {
+			bg, lit = white.Alpha(0.08), white
 		}
-		ui.Icon(c, icon).Size(13, 13)
+		b.Background(b.AnimateColor("bg", bg, fade))
+		fg = b.AnimateColor("fg", lit, fade)
+		b.Children(func() {
+			icon := appui.IconThumb
+			if cm.Liked {
+				icon = appui.IconThumbFill
+			}
+			ui.Icon(c, icon).Size(size*0.9, size*0.9).TextColor(fg)
+		})
+		if b.Clicked() {
+			d.ToggleCommentLike(cm.ID)
+		}
 		if cm.LikedCount > 0 {
-			ui.Text(c, appui.Count(cm.LikedCount)).FontSize(12).FontFeatures("tnum")
+			ui.Text(c, commentBadge(cm.LikedCount)).FontSize(fs).FontWeight(700).FontFeatures("tnum").
+				TextColor(fg).LineHeight(1).Absolute().Top(8 - size*0.06 - fs/2).
+				Left(8 + size*0.76).SingleLine().PassThrough()
 		}
 	})
-	if b.Clicked() {
-		d.ToggleCommentLike(cm.ID)
-	}
 }

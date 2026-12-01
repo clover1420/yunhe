@@ -100,6 +100,7 @@ func (a *app) nowplayingDeps() nowplaying.Deps {
 		Like:              a.likeButton,
 		SongMenu:          a.songMenu,
 		Cover:             a.cover,
+		Picture:           a.picture,
 		SongItems:         a.songItems,
 		Avatar:            a.avatar,
 		Quiet:             &a.quiet,

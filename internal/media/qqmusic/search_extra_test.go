@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
-	"strings"
 	"testing"
 )
 
@@ -48,7 +47,7 @@ func TestSearchExtras(t *testing.T) {
 		params[request.Req.Method] = request.Req.Param
 		comms[request.Req.Method] = request.Comm
 		switch request.Req.Method {
-		case "GetHotkeyForQQMusicMobile":
+		case "GetHotkeyForQQMusicPC":
 			rpcReply(w, map[string]any{
 				"hotkey_time": "t", "track_list_id": 7,
 				"vec_hotkey": []any{map[string]any{
@@ -105,9 +104,8 @@ func TestSearchExtras(t *testing.T) {
 		hotkeys.Items[0].DirectID != 123 || hotkeys.Items[0].NeedTop != 1 || hotkeys.TrackListID != "7" || hotkeys.HotkeyTime != "t" {
 		t.Fatalf("SearchHotkeys = %+v", hotkeys)
 	}
-	id, _ := params["GetHotkeyForQQMusicMobile"]["search_id"].(string)
-	if len(id) != 18 || strings.Trim(id, "0123456789") != "" {
-		t.Errorf("SearchHotkeys sent search_id %q", id)
+	if params["GetHotkeyForQQMusicPC"]["search_id"] != "" || params["GetHotkeyForQQMusicPC"]["uin"] != float64(10001) {
+		t.Errorf("SearchHotkeys sent %v", params["GetHotkeyForQQMusicPC"])
 	}
 
 	quick, err := QuickSearch("周杰伦")

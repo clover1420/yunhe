@@ -1,26 +1,33 @@
 package pages
 
 import (
-	"strings"
 	"testing"
 
 	"lilt/internal/media/qqmusic"
 )
 
-// An artist's facts sit in their header while they are short, and move to
-// the sections under it once they are long.
-func TestSplitWikiFacts(t *testing.T) {
+// An artist's header keeps the facts it lists, in that order, and leaves the
+// rest to their details.
+func TestHeaderFacts(t *testing.T) {
 	entries := []qqmusic.WikiEntry{
+		{Key: "主要成就", Value: "金曲奖"},
+		{Key: "职业", Value: "歌手"},
+		{Key: "出生日期", Value: "1969-08-08"},
 		{Key: "国籍", Value: "中国"},
-		{Key: "主要成就", Value: strings.Repeat("奖", wikiInlineLimit)},
-		{Key: "代表作", Value: strings.Repeat("歌", wikiInlineLimit+1)},
+		{Key: "外文名", Value: "Faye Wong"},
 	}
-	inline, long := splitWikiFacts(entries)
-	if len(inline) != 2 || inline[0].Key != "国籍" || inline[1].Key != "主要成就" {
-		t.Errorf("inline = %+v", inline)
+	got := headerFacts(entries)
+	want := []string{"外文名", "国籍", "职业", "出生日期"}
+	if len(got) != len(want) {
+		t.Fatalf("headerFacts = %+v", got)
 	}
-	if len(long) != 1 || long[0].Key != "代表作" {
-		t.Errorf("long = %+v", long)
+	for i, key := range want {
+		if got[i].Key != key {
+			t.Errorf("headerFacts[%d] = %q, want %q", i, got[i].Key, key)
+		}
+	}
+	if none := headerFacts([]qqmusic.WikiEntry{{Key: "代表作", Value: "歌"}}); len(none) != 0 {
+		t.Errorf("headerFacts with no listed fact = %+v", none)
 	}
 }
 

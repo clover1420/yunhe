@@ -6,8 +6,23 @@ import (
 	"hash/fnv"
 	"html"
 	"strconv"
+	"strings"
 	"sync"
 )
+
+// parsePicSize reads QQ's "1600x1200" picture size.
+func parsePicSize(size string) (int, int) {
+	parts := strings.Split(strings.ToLower(strings.TrimSpace(size)), "x")
+	if len(parts) != 2 {
+		return 0, 0
+	}
+	w, errW := strconv.Atoi(parts[0])
+	h, errH := strconv.Atoi(parts[1])
+	if errW != nil || errH != nil || w <= 0 || h <= 0 {
+		return 0, 0
+	}
+	return w, h
+}
 
 func PersonalFM(mode string) ([]Track, error) {
 	if mode != FMDefault {
@@ -27,6 +42,29 @@ type commentCursor struct {
 	sequence    string
 	page, total int
 	version     json.RawMessage
+}
+
+// commentIDs maps the numeric IDs the player uses to the opaque IDs QQ's
+// write service expects.
+var commentIDs sync.Map
+
+// LikeComment praises a comment, or takes the praise back.
+func LikeComment(_ string, id int64, like bool) error {
+	s, err := signedSession()
+	if err != nil {
+		return err
+	}
+	remote, ok := commentIDs.Load(id)
+	if !ok {
+		return errors.New("qqmusic: comment id missing")
+	}
+	// The write service praises with type 3 and takes it back with 4.
+	op := 3
+	if !like {
+		op = 4
+	}
+	var data object
+	return rpc("GlobalComment.GlobalCommentWriteServer", "UpdateHotComment", map[string]any{"comment_id": remote, "type": op, "uin": s.MusicID}, &data)
 }
 
 // QQ requires the preceding page's sequence and total version, not just PageNum.
@@ -100,17 +138,16 @@ func readCommentPage(thread string, limit int, cursor commentCursor, hot bool) (
 	method := "GetNewCommentList"
 	if hot {
 		method = "GetHotCommentList"
-		param["HotType"], param["WithAirborne"] = 1, 0
+		param["HotType"], param["WithAirborne"] = 2, 1
 	} else {
-		param["FromCommentId"], param["WithHot"], param["LastTotal"] = "", 0, cursor.total
+		param["FromCommentId"], param["WithHot"], param["LastTotal"] = "", 1, cursor.total
 		param["LastTotalVer"] = "0"
 		if len(cursor.version) > 0 {
 			param["LastTotalVer"] = cursor.version
 		}
 	}
 	var data commentResponse
-	comm := map[string]any{"ct": 24, "cv": 0}
-	if err := rpcWithComm("music.globalComment.CommentRead", method, param, &data, comm, map[string]string{"Cookie": ""}); err != nil {
+	if err := rpc("music.globalComment.CommentRead", method, param, &data); err != nil {
 		return nil, err
 	}
 	return &data, nil
@@ -133,7 +170,14 @@ func decodeComments(data *commentResponse) ([]Comment, error) {
 			_, _ = h.Write([]byte(remote))
 			id = int64(h.Sum64() & 0x7fffffffffffffff)
 		}
-		c := Comment{ID: id, RemoteID: remote, Content: html.UnescapeString(text(entry, "Content")), Time: number(entry, "PubTime") * 1000, LikedCount: int(number(entry, "PraiseNum"))}
+		c := Comment{ID: id, RemoteID: remote, Content: html.UnescapeString(text(entry, "Content")), Time: number(entry, "PubTime") * 1000, LikedCount: int(number(entry, "PraiseNum")), Liked: number(entry, "IsPraised") > 0}
+		c.Picture = text(entry, "Pic")
+		c.EmoPic = text(entry, "EmoPic")
+		c.PicW, c.PicH = parsePicSize(text(entry, "PicSize"))
+		c.IPLocation.Location = text(entry, "Location")
+		// The write service identifies a comment by the opaque remote ID,
+		// while the app holds the numeric one.
+		commentIDs.Store(id, remote)
 		c.User.Nickname, c.User.AvatarURL = text(entry, "Nick"), text(entry, "Avatar")
 		out = append(out, c)
 	}

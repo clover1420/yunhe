@@ -24,7 +24,7 @@ func MVDetails(vids []string) (map[string]MVDetail, error) {
 		"uploader_hasfollow", "uploader_follower_num", "related_songs",
 	}
 	var data map[string]object
-	if err := rpc("video.VideoDataServer", "get_video_info_batch", map[string]any{"vidlist": vids, "required": required}, &data); err != nil {
+	if err := rpc("video.VideoData", "get_video_info_batch", map[string]any{"vidlist": vids, "required": required}, &data); err != nil {
 		return nil, err
 	}
 	out := make(map[string]MVDetail, len(data))

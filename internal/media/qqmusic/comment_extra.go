@@ -47,58 +47,33 @@ func CommentCount(bizID int64, bizType, bizSubType int) (*CommentCountInfo, erro
 	if bizType <= 0 {
 		bizType = CommentBizSong
 	}
-	request := map[string]any{"biz_id": strconv.FormatInt(bizID, 10), "biz_type": bizType}
-	sub := bizSubType
-	if sub == 0 && bizType == CommentBizSong {
-		sub = 2
+	request := map[string]any{
+		"biz_id":       strconv.FormatInt(bizID, 10),
+		"biz_type":     bizType,
+		"biz_sub_type": max(bizSubType, 0),
 	}
-	if sub > 0 {
-		request["biz_sub_type"] = sub
+	param := map[string]any{"request_list": []map[string]any{request}}
+	if s := sessionSnapshot(); s.MusicID != "" {
+		if uin, err := strconv.ParseInt(s.MusicID, 10, 64); err == nil {
+			param["uin"] = uin
+		}
 	}
 	var data struct {
-		Response *struct {
+		ResponseList []struct {
 			BizType    int    `json:"biz_type"`
 			BizID      string `json:"biz_id"`
 			BizSubType int    `json:"biz_sub_type"`
 			Count      int64  `json:"count"`
-			CountVer   string `json:"count_ver"`
-			CountView  string `json:"count_view"`
-			RelatedID  string `json:"related_id"`
-			Tip        string `json:"tip"`
-			Icons      []struct {
-				Text     string `json:"txt"`
-				UniqueID string `json:"unique_id"`
-				Type     int    `json:"type"`
-				Comment  string `json:"cmid"`
-				Dynamic  bool   `json:"is_dynamic"`
-			} `json:"icon_list"`
-		} `json:"response"`
-		CmTabType int `json:"cmTabType"`
+		} `json:"response_list"`
 	}
-	if err := rpc("music.globalComment.CommentCountSrv", "GetCmCount", map[string]any{"request": request}, &data); err != nil {
+	if err := rpc("GlobalComment.GlobalCommentReadServer", "GetCommentCount", param, &data); err != nil {
 		return nil, err
 	}
-	if data.Response == nil {
+	if len(data.ResponseList) == 0 {
 		return nil, errors.New("QQ 音乐未返回评论数量")
 	}
-	info := &CommentCountInfo{
-		BizType:      data.Response.BizType,
-		BizID:        data.Response.BizID,
-		BizSubType:   data.Response.BizSubType,
-		Count:        data.Response.Count,
-		CountVersion: data.Response.CountVer,
-		CountView:    data.Response.CountView,
-		RelatedID:    data.Response.RelatedID,
-		Tip:          data.Response.Tip,
-		TabType:      data.CmTabType,
-	}
-	for _, icon := range data.Response.Icons {
-		info.Icons = append(info.Icons, CommentIcon{
-			Text: icon.Text, UniqueID: icon.UniqueID, Type: icon.Type,
-			Comment: icon.Comment, Dynamic: icon.Dynamic,
-		})
-	}
-	return info, nil
+	r := data.ResponseList[0]
+	return &CommentCountInfo{BizType: r.BizType, BizID: r.BizID, BizSubType: r.BizSubType, Count: r.Count}, nil
 }
 
 // CommentItem is one comment as QQ's thread pages show it.
@@ -164,14 +139,14 @@ type commentListData struct {
 // leaves the field out, as these endpoints do.
 func HotComments(bizID int64, page, size int, lastSeqNo string, bizType, bizSubType int) (*CommentPage, error) {
 	return readCommentList("GetHotCommentList", bizID, page, size, lastSeqNo, bizType, bizSubType, func(param map[string]any) {
-		param["HotType"], param["WithAirborne"] = 1, 0
+		param["HotType"], param["WithAirborne"] = 2, 1
 	})
 }
 
 // NewComments returns a thread's latest comments, paged like HotComments.
 func NewComments(bizID int64, page, size int, lastSeqNo string, bizType, bizSubType int) (*CommentPage, error) {
 	return readCommentList("GetNewCommentList", bizID, page, size, lastSeqNo, bizType, bizSubType, func(param map[string]any) {
-		param["HashTagID"], param["SelfSeeEnable"], param["AudioEnable"] = "", 1, 1
+		param["FromCommentId"], param["WithHot"], param["LastTotal"], param["LastTotalVer"] = "", 1, 0, "0"
 	})
 }
 

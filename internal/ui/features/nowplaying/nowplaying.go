@@ -98,6 +98,7 @@ type Deps struct {
 	Like           func(*ui.Context, *qqmusic.Track, float32, ui.Color, ...appui.ButtonSurface) ui.Element
 	SongMenu       func(*ui.Context, *qqmusic.Track, float32, ui.Color, ...appui.ButtonSurface) ui.Element
 	Cover          func(*ui.Context, string, int, float32, float32) ui.Element
+	Picture        func(*ui.Context, string, float32, float32, float32) ui.Element
 	SongItems      func(*qqmusic.Track, int64) func(*ui.Menu)
 	QueueSongItems func(*qqmusic.Track, int) func(*ui.Menu)
 	Avatar         func(*ui.Context, string, float32, ui.Color)
