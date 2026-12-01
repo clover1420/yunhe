@@ -86,6 +86,8 @@ type app struct {
 	deleting       deleteDialog   // whether to delete a playlist, asked
 	liked          map[int64]bool // the songs the listener likes
 	likeGen        map[int64]int
+	favCounts      map[int64]string // how many listeners like a song, as QQ shows it
+	favAsked       map[int64]bool
 	likedAlbums    *likedAlbumData
 	likedScroll    likedScrollState
 	toast          string   // a message to show once

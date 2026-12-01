@@ -97,7 +97,7 @@ func (a *app) nowplayingDeps() nowplaying.Deps {
 		PaneTabs:          a.paneTabs,
 		RadioChip:         a.radioChip,
 		ArtistLinks:       a.artistLinks,
-		Like:              a.likeButton,
+		Like:              a.badgedLike,
 		SongMenu:          a.songMenu,
 		Cover:             a.cover,
 		Picture:           a.picture,

@@ -93,6 +93,56 @@ func (a *app) likeButton(c *ui.Context, tr *qqmusic.Track, size float32, color u
 	return likes.Button(c, a.likesDeps(), tr, size, color, surface...)
 }
 
+// badgedLike is a heart with how many listeners like the song at its upper
+// right, once QQ has said.
+func (a *app) badgedLike(c *ui.Context, tr *qqmusic.Track, size float32, color ui.Color, surface ...buttonSurface) ui.Element {
+	wrap := ui.Box(c).Center()
+	wrap.Children(func() {
+		a.likeButton(c, tr, size, color, surface...)
+		if count := a.songFavCount(tr); count != "" {
+			ui.Text(c, count).FontSize(9).FontWeight(600).FontFeatures("tnum").LineHeight(1).
+				TextColor(color).Absolute().Top(8 - size*0.06 - 4.5).Left(8 + size*0.76).
+				SingleLine().PassThrough()
+		}
+	})
+	return wrap
+}
+
+// songFavCount returns how many listeners like a song as QQ shows it, asking
+// about each song once.
+func (a *app) songFavCount(tr *qqmusic.Track) string {
+	if tr == nil || tr.ID == 0 {
+		return ""
+	}
+	if a.favAsked == nil {
+		a.favAsked = map[int64]bool{}
+	}
+	if !a.favAsked[tr.ID] {
+		a.favAsked[tr.ID] = true
+		id := tr.ID
+		go func() {
+			counts, err := songFavDisplays([]int64{id})
+			if err != nil {
+				return
+			}
+			a.post(func() {
+				if a.favCounts == nil {
+					a.favCounts = map[int64]string{}
+				}
+				if count := counts[id]; count != "" {
+					a.favCounts[id] = count
+					a.redraw()
+				}
+			})
+		}()
+	}
+	return a.favCounts[tr.ID]
+}
+
+// songFavDisplays reads how many listeners like songs, as QQ shows it; tests
+// replace it.
+var songFavDisplays = qqmusic.SongFavDisplays
+
 func (a *app) songMenu(c *ui.Context, tr *qqmusic.Track, size float32, color ui.Color, surface ...buttonSurface) ui.Element {
 	return likes.SongMenu(c, a.likesDeps(), tr, size, color, surface...)
 }

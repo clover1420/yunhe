@@ -33,7 +33,7 @@ func (a *app) playerbarDeps() playerbar.Deps {
 		Motion:                 &a.npMotion,
 		UnderBottom:            a.underBottom,
 		Cover:                  a.cover,
-		Like:                   a.likeButton,
+		Like:                   a.badgedLike,
 		ArtistLinks:            a.artistLinks,
 		ProgressFill:           a.progressFill,
 		Pane:                   a.pane,

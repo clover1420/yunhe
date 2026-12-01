@@ -34,7 +34,7 @@ func TestSongExtraDecoding(t *testing.T) {
 			if _, ok := request.Req.Param["v_songId"]; !ok {
 				t.Error("favorites request lost v_songId")
 			}
-			rpcReply(w, map[string]any{"m_numbers": map[string]int64{"100": 12345}})
+			rpcReply(w, map[string]any{"m_numbers": map[string]int64{"100": 12345}, "m_show": map[string]string{"100": "1.2万+"}})
 		case "GetSongLabels":
 			rpcReply(w, map[string]any{"labels": []map[string]any{{"id": 7, "tagTxt": "国风", "tagType": 2}}})
 		case "GetSimilarSongs":
@@ -74,6 +74,10 @@ func TestSongExtraDecoding(t *testing.T) {
 	favorites, err := SongFavorites([]int64{100})
 	if err != nil || favorites[100] != 12345 {
 		t.Fatalf("SongFavorites = %v, %v", favorites, err)
+	}
+	displays, err := SongFavDisplays([]int64{100})
+	if err != nil || displays[100] != "1.2万+" {
+		t.Fatalf("SongFavDisplays = %v, %v", displays, err)
 	}
 	labels, err := SongLabels(100)
 	if err != nil || len(labels) != 1 || labels[0].Text != "国风" {

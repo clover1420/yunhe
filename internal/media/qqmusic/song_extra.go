@@ -35,6 +35,52 @@ func SongFavorites(ids []int64) (map[int64]int64, error) {
 	return out, nil
 }
 
+// SongFavDisplays returns how many listeners favorited each song, as QQ
+// shows it, as "5700w+" or "12万".
+func SongFavDisplays(ids []int64) (map[int64]string, error) {
+	out := make(map[int64]string, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	var data struct {
+		Numbers map[string]int64  `json:"m_numbers"`
+		Show    map[string]string `json:"m_show"`
+	}
+	if err := rpc("music.musicasset.SongFavRead", "GetSongFansNumberById", map[string]any{"v_songId": ids}, &data); err != nil {
+		return nil, err
+	}
+	for k, v := range data.Show {
+		if id, err := strconv.ParseInt(k, 10, 64); err == nil && v != "" {
+			out[id] = v
+		}
+	}
+	for k, v := range data.Numbers {
+		id, err := strconv.ParseInt(k, 10, 64)
+		if err != nil || out[id] != "" || v <= 0 {
+			continue
+		}
+		out[id] = compactCount(v)
+	}
+	return out, nil
+}
+
+// compactCount writes a count as QQ's lists do, as 12万 or 1.2亿.
+func compactCount(n int64) string {
+	var value float64
+	var unit string
+	switch {
+	case n >= 100000000:
+		value, unit = float64(n)/1e8, "亿"
+	case n >= 10000:
+		value, unit = float64(n)/1e4, "万"
+	default:
+		return strconv.FormatInt(n, 10)
+	}
+	text := strconv.FormatFloat(value, 'f', 1, 64)
+	text = strings.TrimSuffix(text, ".0")
+	return text + unit
+}
+
 // SongLabel is a tag QQ attaches to a song, as its recommendation cards show.
 type SongLabel struct {
 	ID      int64  `json:"id"`
