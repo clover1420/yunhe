@@ -4,6 +4,7 @@
 package session
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -68,7 +69,7 @@ type Writer struct {
 	mu      sync.Mutex
 	pending *player.Session
 	done    chan struct{}
-	saved   string
+	saved   [sha256.Size]byte // digest of the last saved JSON
 }
 
 // Submit queues s to be kept, replacing any snapshot not yet written.
@@ -95,7 +96,7 @@ func (w *Writer) Wait() {
 // MarkSaved records raw as the session on disk, so it is not written again.
 func (w *Writer) MarkSaved(raw string) {
 	w.mu.Lock()
-	w.saved = raw
+	w.saved = sha256.Sum256([]byte(raw))
 	w.mu.Unlock()
 }
 
@@ -113,14 +114,18 @@ func (w *Writer) run() {
 		w.mu.Unlock()
 
 		b, err := json.Marshal(job)
-		if err != nil || string(b) == saved {
+		if err != nil {
+			continue
+		}
+		digest := sha256.Sum256(b)
+		if digest == saved {
 			continue
 		}
 		if Write(string(b)) != nil {
 			continue
 		}
 		w.mu.Lock()
-		w.saved = string(b)
+		w.saved = digest
 		w.mu.Unlock()
 	}
 }
