@@ -149,8 +149,11 @@ func TestDesktopLyricDoubleLineWordRowAlternation(t *testing.T) {
 	if layout.wordColors[0] != desktopLyricWordColor(theme.Paper, 1) || layout.wordColors[1] != desktopLyricWordColor(theme.Paper, 1) {
 		t.Fatalf("row 1 did not stay bright while row 2 sings: %+v", layout.wordColors)
 	}
-	if layout.previewWordColors[0] != desktopLyricWordColor(theme.Paper, 0.5) || layout.previewWordColors[1] != desktopLyricWordColor(theme.Paper, 0) {
-		t.Fatalf("row 2 did not highlight word-by-word: %+v", layout.previewWordColors)
+	if layout.previewWordColors[0] != desktopLyricWordColor(theme.Paper, 0) || layout.previewWordColors[1] != desktopLyricWordColor(theme.Paper, 0) {
+		t.Fatalf("row 2 did not keep unsung words dim: %+v", layout.previewWordColors)
+	}
+	if len(layout.previewWordFills) != 1 || layout.previewWordFills[0].W <= 0 || layout.previewWordSung != desktopLyricWordColor(theme.Paper, 1) {
+		t.Fatalf("row 2 did not sweep the word being sung: fills=%+v sung=%+v", layout.previewWordFills, layout.previewWordSung)
 	}
 	pair2 := desktopLyricAt(lines, true, 7500*time.Millisecond, true)
 	if pair2.text != "他们" || pair2.preview != "" || pair2.activeRow != 0 {

@@ -52,9 +52,41 @@ func retainedLyricText(c *ui.Context, text string, font ui.Font, shape ui.TextSh
 }
 
 type lyricWordGeometry struct {
-	texts       []string
-	layout      *ui.TextLayout
-	left, right []float32
+	texts               []string
+	layout              *ui.TextLayout
+	left, right         []float32
+	top, endTop, height []float32
+}
+
+// sweepWordFill is the part of word i already sung, in layout coordinates: a
+// word that has just started or finished has none, and one that wraps does
+// not sweep (its carets sit on different lines) but turns whole instead.
+func sweepWordFill(g *lyricWordGeometry, i int, progress float32) (ui.Rect, bool) {
+	if g == nil || i < 0 || i >= len(g.left) || progress <= 0 || progress >= 1 {
+		return ui.Rect{}, false
+	}
+	left, right := g.left[i], g.right[i]
+	if left == right || g.top[i] != g.endTop[i] {
+		return ui.Rect{}, false
+	}
+	// Right-to-left words sweep from their right edge.
+	edge := left + (right-left)*progress
+	return ui.Rect{X: min(left, edge), Y: g.top[i], W: max(left, edge) - min(left, edge), H: g.height[i]}, true
+}
+
+// paintSweptLyricWords paints a timed line as QQ Music does: words already
+// sung keep the sung colour, words not yet sung the rest colour, and the word
+// being sung is clipped to its elapsed width, so the colour crosses the glyph
+// gradually instead of flipping the whole word at its start.
+func paintSweptLyricWords(p *ui.Painter, layout *ui.TextLayout, x, y float32, color ui.Color, colors []ui.Color, fills []ui.Rect, sung ui.Color) {
+	if layout == nil {
+		return
+	}
+	p.TextLayoutColors(layout, x, y, color, colors)
+	for _, fill := range fills {
+		r := ui.Rect{X: fill.X + x, Y: fill.Y + y, W: fill.W, H: fill.H}
+		p.Clip(r, 0, func() { p.TextLayout(layout, x, y, sung) })
+	}
 }
 
 func (g *lyricWordGeometry) matches(words []lyrics.Word) bool {
@@ -108,16 +140,18 @@ func (cache *lyricWordLayoutCache) get(words []lyrics.Word, key lyricWordLayoutK
 	// Keep the full sentence together so shaping across word boundaries,
 	// including ligatures and bidirectional text, is unchanged.
 	g.layout = ui.ShapeRichTextWith(spans, key.font, key.shape)
-	if key.singleLine {
-		g.left, g.right = make([]float32, len(words)), make([]float32, len(words))
-		units := 0
-		for i, span := range spans {
-			g.left[i] = g.layout.Caret(units).X
-			for _, r := range span.Text {
-				units += utf16.RuneLen(r)
-			}
-			g.right[i] = g.layout.Caret(units).X
+	g.left, g.right = make([]float32, len(words)), make([]float32, len(words))
+	g.top, g.endTop = make([]float32, len(words)), make([]float32, len(words))
+	g.height = make([]float32, len(words))
+	units := 0
+	for i, span := range spans {
+		start := g.layout.Caret(units)
+		for _, r := range span.Text {
+			units += utf16.RuneLen(r)
 		}
+		end := g.layout.Caret(units)
+		g.left[i], g.right[i] = start.X, end.X
+		g.top[i], g.endTop[i], g.height[i] = start.Y, end.Y, start.H
 	}
 	copy(cache.entries[1:], cache.entries[:lyricLayoutCacheLimit-1])
 	cache.entries[0] = lyricWordLayoutEntry{key: key, geometry: g}

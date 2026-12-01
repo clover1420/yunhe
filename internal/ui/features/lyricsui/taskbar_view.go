@@ -203,6 +203,7 @@ type taskbarLyricLayout struct {
 	activeRow                                     int
 	words, secondaryWords                         *lyricWordGeometry
 	wordColors, secondaryWordColors               []ui.Color
+	wordFills, secondaryWordFills                 []ui.Rect
 }
 
 func MakeLayout(c *ui.Context, content desktopLyricContent, position time.Duration, dark bool, height float32) taskbarLyricLayout {
@@ -230,8 +231,15 @@ func makeTaskbarLyricLayoutWithFont(c *ui.Context, content desktopLyricContent, 
 			layout.progressX = layout.width
 		} else {
 			for i, word := range content.line.Words {
-				brightness := DesktopRestAlpha + (DesktopSungAlpha-DesktopRestAlpha)*word.Progress(position)
-				layout.wordColors[i] = color.Alpha(brightness)
+				progress := word.Progress(position)
+				lit := float32(0)
+				if progress >= 1 {
+					lit = 1
+				}
+				layout.wordColors[i] = color.Alpha(DesktopRestAlpha + (DesktopSungAlpha-DesktopRestAlpha)*lit)
+				if fill, ok := sweepWordFill(layout.words, i, progress); ok {
+					layout.wordFills = append(layout.wordFills, fill)
+				}
 			}
 			for i, word := range content.line.Words {
 				if position < word.Start {
@@ -256,8 +264,15 @@ func makeTaskbarLyricLayoutWithFont(c *ui.Context, content desktopLyricContent, 
 			layout.secondaryWordColors = make([]ui.Color, len(content.secondaryLine.Words))
 			if content.activeRow == 1 {
 				for i, word := range content.secondaryLine.Words {
-					brightness := DesktopRestAlpha + (DesktopSungAlpha-DesktopRestAlpha)*word.Progress(position)
-					layout.secondaryWordColors[i] = color.Alpha(brightness)
+					progress := word.Progress(position)
+					lit := float32(0)
+					if progress >= 1 {
+						lit = 1
+					}
+					layout.secondaryWordColors[i] = color.Alpha(DesktopRestAlpha + (DesktopSungAlpha-DesktopRestAlpha)*lit)
+					if fill, ok := sweepWordFill(layout.secondaryWords, i, progress); ok {
+						layout.secondaryWordFills = append(layout.secondaryWordFills, fill)
+					}
 				}
 				for i, word := range content.secondaryLine.Words {
 					if position < word.Start {
@@ -344,7 +359,7 @@ func (layout taskbarLyricLayout) draw(p *ui.Painter, r ui.Rect, dark bool, offse
 		for _, offset := range []ui.Point{{X: -0.5}, {X: 0.5}, {Y: -0.5}, {Y: 0.5}} {
 			p.TextLayout(layout.outline, x+offset.X, y+offset.Y, outline)
 		}
-		p.TextLayoutColors(layout.text, x, y, ink, layout.wordColors)
+		paintSweptLyricWords(p, layout.text, x, y, ink, layout.wordColors, layout.wordFills, ink.Alpha(DesktopSungAlpha))
 		if layout.secondary != nil {
 			w, progressX := layout.secondaryWidth, layout.secondaryWidth*layout.progress
 			color := ink
@@ -361,7 +376,7 @@ func (layout taskbarLyricLayout) draw(p *ui.Painter, r ui.Rect, dark bool, offse
 			for _, offset := range []ui.Point{{X: -0.5}, {X: 0.5}, {Y: -0.5}, {Y: 0.5}} {
 				p.TextLayout(layout.secondaryOutline, x+offset.X, y+offset.Y, outline)
 			}
-			p.TextLayoutColors(layout.secondary, x, y, color, layout.secondaryWordColors)
+			paintSweptLyricWords(p, layout.secondary, x, y, color, layout.secondaryWordColors, layout.secondaryWordFills, color.Alpha(DesktopSungAlpha))
 		}
 	})
 }

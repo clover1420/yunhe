@@ -8,7 +8,6 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"lilt/internal/media/lyrics"
-	"lilt/internal/ui/base/theme"
 )
 
 var (
@@ -44,8 +43,8 @@ func TestLyricLayoutsRetainStableLayers(t *testing.T) {
 				if desktop.text != firstDesktop.text {
 					t.Fatal("playback reshaped desktop foreground")
 				}
-				if timed && (desktop.wordColors[0] == firstDesktop.wordColors[0] || firstDesktop.wordColors[0] != desktopLyricWordColor(cachePaper, line.Words[0].Progress(1500*time.Millisecond))) {
-					t.Fatal("desktop word colors are stale or mutated an earlier frame")
+				if timed && (len(firstDesktop.wordFills) == 0 || len(desktop.wordFills) == 0 || desktop.wordFills[0].W <= firstDesktop.wordFills[0].W) {
+					t.Fatal("desktop sweep progress is stale or mutated an earlier frame")
 				}
 
 				for _, height := range []float32{28, 42} {
@@ -64,8 +63,8 @@ func TestLyricLayoutsRetainStableLayers(t *testing.T) {
 					if taskbar.text != firstTaskbar.text || taskbar.progressX <= firstTaskbar.progressX {
 						t.Fatal("taskbar cached stale brightness or scrolling progress")
 					}
-					if timed && (taskbar.wordColors[0] == firstTaskbar.wordColors[0] || firstTaskbar.wordColors[0] != theme.Neutral(true, 12).Alpha(DesktopRestAlpha+(DesktopSungAlpha-DesktopRestAlpha)*line.Words[0].Progress(1500*time.Millisecond))) {
-						t.Fatal("taskbar word colors are stale or mutated an earlier frame")
+					if timed && (len(firstTaskbar.wordFills) == 0 || len(taskbar.wordFills) == 0 || taskbar.wordFills[0].W <= firstTaskbar.wordFills[0].W) {
+						t.Fatal("taskbar sweep progress is stale or mutated an earlier frame")
 					}
 				}
 			})
@@ -86,8 +85,9 @@ func TestLyricLayoutsRetainStableLayers(t *testing.T) {
 		firstDesktop := desktop
 		position = 5500 * time.Millisecond
 		dt.Frame()
-		if desktop.preview != firstDesktop.preview || desktop.previewOutline != firstDesktop.previewOutline || desktop.previewWordColors[0] == firstDesktop.previewWordColors[0] {
-			t.Fatal("row 2 playback either reshaped preview geometry or failed to update word colors")
+		if desktop.preview != firstDesktop.preview || desktop.previewOutline != firstDesktop.previewOutline ||
+			len(firstDesktop.previewWordFills) == 0 || len(desktop.previewWordFills) == 0 || desktop.previewWordFills[0].W <= firstDesktop.previewWordFills[0].W {
+			t.Fatal("row 2 playback either reshaped preview geometry or failed to sweep the word being sung")
 		}
 		position = 4500 * time.Millisecond
 		var taskbar taskbarLyricLayout
@@ -99,7 +99,8 @@ func TestLyricLayoutsRetainStableLayers(t *testing.T) {
 		position = 5500 * time.Millisecond
 		tt.Frame()
 		if taskbar.secondary != firstTaskbar.secondary || taskbar.secondaryOutline != firstTaskbar.secondaryOutline ||
-			taskbar.secondaryWordColors[0] == firstTaskbar.secondaryWordColors[0] || taskbar.secondaryProgressX <= firstTaskbar.secondaryProgressX {
+			len(firstTaskbar.secondaryWordFills) == 0 || len(taskbar.secondaryWordFills) == 0 ||
+			taskbar.secondaryWordFills[0].W <= firstTaskbar.secondaryWordFills[0].W || taskbar.secondaryProgressX <= firstTaskbar.secondaryProgressX {
 			t.Fatal("row 2 taskbar playback either reshaped secondary geometry or kept stale word progress")
 		}
 	})
@@ -136,7 +137,7 @@ func TestTimedLyricWordPartition(t *testing.T) {
 	}
 	tt.Frame()
 	if desktop.text != firstDesktop.text || taskbar.text != firstTaskbar.text ||
-		desktop.wordColors[0] == firstDesktop.wordColors[0] || taskbar.progressX == firstTaskbar.progressX {
+		len(firstDesktop.wordFills) == 0 || len(desktop.wordFills) != 0 || taskbar.progressX == firstTaskbar.progressX {
 		t.Fatal("new chorus timings either reshaped text or retained old progress")
 	}
 }

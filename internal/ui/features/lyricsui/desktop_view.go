@@ -370,6 +370,8 @@ type desktopLyricLayouts struct {
 	opacity                                        float32
 	previewColor                                   ui.Color
 	wordColors, previewWordColors                  []ui.Color
+	wordFills, previewWordFills                    []ui.Rect
+	wordSung, previewWordSung                      ui.Color
 }
 
 func DesktopLayouts(c *ui.Context, content desktopLyricContent, position time.Duration, size, width float32, color ui.Color) desktopLyricLayouts {
@@ -393,14 +395,23 @@ func desktopLyricsLayoutsWithFont(c *ui.Context, content desktopLyricContent, po
 	color = ui.RGB(color.R, color.G, color.B)
 	layout := desktopLyricLayouts{outline: retainedLyricText(c, text, font, shape, ui.Color{}), opacity: opacity}
 	if content.line.Timed && len(content.line.Words) > 0 {
-		layout.text = retainedLyricWords(c, content.line.Words, font, shape, false).layout
+		words := retainedLyricWords(c, content.line.Words, font, shape, false)
+		layout.text = words.layout
 		layout.wordColors = make([]ui.Color, len(content.line.Words))
+		layout.wordSung = desktopLyricWordColor(color, 1)
 		for i, word := range content.line.Words {
 			progress := float32(1)
 			if content.activeRow == 0 {
 				progress = word.Progress(position)
+				if fill, ok := sweepWordFill(words, i, progress); ok {
+					layout.wordFills = append(layout.wordFills, fill)
+				}
 			}
-			layout.wordColors[i] = desktopLyricWordColor(color, progress)
+			lit := float32(0)
+			if progress >= 1 {
+				lit = 1
+			}
+			layout.wordColors[i] = desktopLyricWordColor(color, lit)
 		}
 	} else {
 		layout.text = retainedLyricText(c, text, font, shape, desktopLyricWordColor(color, 1))
@@ -416,14 +427,23 @@ func desktopLyricsLayoutsWithFont(c *ui.Context, content desktopLyricContent, po
 	} else if content.preview != "" {
 		layout.previewOutline = retainedLyricText(c, content.preview, font, shape, ui.Color{})
 		if content.secondaryLine.Timed && len(content.secondaryLine.Words) > 0 {
-			layout.preview = retainedLyricWords(c, content.secondaryLine.Words, font, shape, false).layout
+			words := retainedLyricWords(c, content.secondaryLine.Words, font, shape, false)
+			layout.preview = words.layout
 			layout.previewWordColors = make([]ui.Color, len(content.secondaryLine.Words))
+			layout.previewWordSung = desktopLyricWordColor(color, 1)
 			for i, word := range content.secondaryLine.Words {
 				progress := float32(0)
 				if content.activeRow == 1 {
 					progress = word.Progress(position)
+					if fill, ok := sweepWordFill(words, i, progress); ok {
+						layout.previewWordFills = append(layout.previewWordFills, fill)
+					}
 				}
-				layout.previewWordColors[i] = desktopLyricWordColor(color, progress)
+				lit := float32(0)
+				if progress >= 1 {
+					lit = 1
+				}
+				layout.previewWordColors[i] = desktopLyricWordColor(color, lit)
 			}
 		} else {
 			progress := float32(0)
@@ -448,7 +468,7 @@ func (layout desktopLyricLayouts) draw(p *ui.Painter, r ui.Rect, alpha float32) 
 	if layout.text == nil || alpha <= 0 {
 		return
 	}
-	draw := func(outline, text *ui.TextLayout, y float32, color ui.Color, colors []ui.Color) {
+	draw := func(outline, text *ui.TextLayout, y float32, color ui.Color, colors []ui.Color, fills []ui.Rect, sung ui.Color) {
 		if text == nil {
 			return
 		}
@@ -457,13 +477,13 @@ func (layout desktopLyricLayouts) draw(p *ui.Painter, r ui.Rect, alpha float32) 
 			angle := float64(i) * math.Pi / 4
 			p.TextLayout(outline, r.X+float32(math.Cos(angle))*0.8, y+float32(math.Sin(angle))*0.8, theme.Shade(12).Alpha(0.95*alpha))
 		}
-		p.TextLayoutColors(text, r.X, y, color, colors)
+		paintSweptLyricWords(p, text, r.X, y, color, colors, fills, sung)
 	}
-	draw(layout.outline, layout.text, r.Y, theme.Veil(12), layout.wordColors)
-	draw(layout.translationOutline, layout.translation, r.Y+layout.originalHeight+6, theme.Neutral(true, 12), nil)
+	draw(layout.outline, layout.text, r.Y, theme.Veil(12), layout.wordColors, layout.wordFills, layout.wordSung)
+	draw(layout.translationOutline, layout.translation, r.Y+layout.originalHeight+6, theme.Neutral(true, 12), nil, nil, ui.Color{})
 	previewColor := layout.previewColor
 	if previewColor == (ui.Color{}) {
 		previewColor = theme.Veil(12)
 	}
-	draw(layout.previewOutline, layout.preview, r.Y+layout.originalHeight+6, previewColor, layout.previewWordColors)
+	draw(layout.previewOutline, layout.preview, r.Y+layout.originalHeight+6, previewColor, layout.previewWordColors, layout.previewWordFills, layout.previewWordSung)
 }

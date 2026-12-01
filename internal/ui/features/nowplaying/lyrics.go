@@ -2,7 +2,10 @@ package nowplaying
 
 import (
 	"math"
+	"strings"
+	"sync"
 	"time"
+	"unicode/utf16"
 
 	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
@@ -264,13 +267,9 @@ func TimedLines(c *ui.Context, l Lyrics, scroll ui.Element, lines []lyrics.Line,
 					}
 					text.Children(func() {
 						if on && line.Timed && len(line.Words) > 0 {
-							// The line sung lights up word by word as it is sung.
-							ui.RichText(c.Key("words")).Font(st.Font).FontSize(st.Size).FontWeight(st.Weight).LineHeight(st.LineHeight).LetterSpacing(-0.4).Children(func() {
-								for wi, wd := range line.Words {
-									lit := wd.Progress(pos)
-									ui.Text(c.Key(wi), wd.Text).TextColor(white.Alpha(0.38 + 0.62*lit))
-								}
-							})
+							// The line sung fills word by word, each word's glyphs
+							// sweeping from left to right as QQ Music draws it.
+							timedWords(c, line, pos, st, align)
 							if pl.Playing() {
 								// Once a word ends, sleep until another starts instead of
 								// rebuilding unchanged lyrics through a gap or the outro.
@@ -348,6 +347,121 @@ func TimedLines(c *ui.Context, l Lyrics, scroll ui.Element, lines []lyrics.Line,
 		}
 		*l.At = cur
 		l.Glide.To(c, l.Scroll, target)
+	}
+}
+
+// timedWords draws the line being sung: an invisible text keeps the wrapped
+// line's box and height, and a layer over it paints the words under a karaoke
+// sweep, the word being sung filling from left to right.
+func timedWords(c *ui.Context, line lyrics.Line, pos time.Duration, st LinesStyle, align ui.Align) {
+	style := func(e ui.Element) ui.Element {
+		return e.Font(st.Font).FontSize(st.Size).FontWeight(st.Weight).LineHeight(st.LineHeight).LetterSpacing(-0.4)
+	}
+	// An invisible twin keeps the wrapped line's box and height for the layer
+	// over it, without drawing a second copy of the text under the sweep.
+	style(ui.Text(c.Key("words-space"), line.Text)).TextAlign(align).Invisible()
+	texts := make([]string, len(line.Words))
+	for i, wd := range line.Words {
+		texts[i] = wd.Text
+	}
+	boundary := strings.Join(texts, "\x00")
+	ui.Box(c.Key("words")).Absolute().Top(0).Left(0).Right(0).Bottom(0).PassThrough().
+		Draw(func(p *ui.Painter, r ui.Rect) { drawTimedWords(p, r, line, pos, st, align, boundary) })
+}
+
+// A word's sweep repaints every frame while it is sung, so its shaped layout
+// and carets are kept across frames instead of reshaped at the display rate.
+const timedWordsCacheLimit = 4
+
+type timedWordsKey struct {
+	text, boundary string
+	font           ui.Font
+	shape          ui.TextShape
+}
+
+type timedWordsGeom struct {
+	layout                           *ui.TextLayout
+	left, right, top, endTop, height []float32
+}
+
+type timedWordsCacheEntry struct {
+	key  timedWordsKey
+	geom *timedWordsGeom
+}
+
+var timedWordsCache struct {
+	sync.Mutex
+	entries [timedWordsCacheLimit]timedWordsCacheEntry
+	count   int
+}
+
+func timedWordsGeometry(key timedWordsKey, words []lyrics.Word) *timedWordsGeom {
+	cache := &timedWordsCache
+	cache.Lock()
+	defer cache.Unlock()
+	for i := 0; i < cache.count; i++ {
+		if cache.entries[i].key == key {
+			entry := cache.entries[i]
+			copy(cache.entries[1:i+1], cache.entries[:i])
+			cache.entries[0] = entry
+			return entry.geom
+		}
+	}
+	spans := make([]ui.Span, len(words))
+	for i, wd := range words {
+		spans[i] = ui.Span{Text: wd.Text, LetterSpacing: -0.4}
+	}
+	geom := &timedWordsGeom{
+		layout: ui.ShapeRichTextWith(spans, key.font, key.shape),
+		left:   make([]float32, len(words)), right: make([]float32, len(words)),
+		top: make([]float32, len(words)), endTop: make([]float32, len(words)),
+		height: make([]float32, len(words)),
+	}
+	units := 0
+	for i, span := range spans {
+		start := geom.layout.Caret(units)
+		for _, ch := range span.Text {
+			units += utf16.RuneLen(ch)
+		}
+		end := geom.layout.Caret(units)
+		geom.left[i], geom.right[i] = start.X, end.X
+		geom.top[i], geom.endTop[i], geom.height[i] = start.Y, end.Y, start.H
+	}
+	copy(cache.entries[1:], cache.entries[:timedWordsCacheLimit-1])
+	cache.entries[0] = timedWordsCacheEntry{key: key, geom: geom}
+	cache.count = min(cache.count+1, timedWordsCacheLimit)
+	return geom
+}
+
+func drawTimedWords(p *ui.Painter, r ui.Rect, line lyrics.Line, pos time.Duration, st LinesStyle, align ui.Align, boundary string) {
+	font := ui.Font{Family: st.Font, Size: st.Size, Weight: st.Weight, LineHeight: st.LineHeight}
+	geom := timedWordsGeometry(timedWordsKey{
+		text: line.Text, boundary: boundary, font: font,
+		shape: ui.TextShape{Width: r.W, Align: align},
+	}, line.Words)
+	rest, sung := white.Alpha(0.38), white
+	colors := make([]ui.Color, len(line.Words))
+	var fills []ui.Rect
+	for i, wd := range line.Words {
+		progress := wd.Progress(pos)
+		if progress >= 1 {
+			colors[i] = sung
+		} else {
+			colors[i] = rest
+		}
+		// A wrapped word has no single run to fill and turns over whole.
+		left, right := geom.left[i], geom.right[i]
+		if progress > 0 && progress < 1 && left != right && geom.top[i] == geom.endTop[i] {
+			edge := left + (right-left)*progress
+			fills = append(fills, ui.Rect{
+				X: r.X + min(left, edge), Y: r.Y + geom.top[i], H: geom.height[i],
+				W: max(left, edge) - min(left, edge),
+			})
+		}
+	}
+	p.TextLayoutColors(geom.layout, r.X, r.Y, rest, colors)
+	for _, fill := range fills {
+		p.Clip(fill, 0, func() { p.TextLayout(geom.layout, r.X, r.Y, sung) })
 	}
 }
 
