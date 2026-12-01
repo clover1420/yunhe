@@ -12,6 +12,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"lilt/internal/media/player"
 	"lilt/internal/media/qqmusic"
 )
 
@@ -346,5 +347,84 @@ func TestLikedAlbumFrames(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
+	}
+}
+
+// Duplicate album orders from QQ Music's purchased list are deduplicated across
+// pages and cached snapshots so each album appears once and stays clickable.
+func TestPurchasedAlbumsDeduplicateAndOpen(t *testing.T) {
+	origAlbums := readPurchasedAlbums
+	t.Cleanup(func() { readPurchasedAlbums = origAlbums })
+
+	var offsets []int
+	readPurchasedAlbums = func(limit, offset int) ([]qqmusic.AlbumProfile, bool, error) {
+		offsets = append(offsets, offset)
+		if offset == 0 {
+			return []qqmusic.AlbumProfile{
+				{Album: qqmusic.Album{ID: 301, MID: "m301", Name: "folklore (deluxe version)"}},
+				{Album: qqmusic.Album{ID: 302, MID: "m302", Name: "evermore (deluxe version)"}},
+				{Album: qqmusic.Album{ID: 301, MID: "m301", Name: "folklore (deluxe version)"}},
+			}, true, nil
+		}
+		return []qqmusic.AlbumProfile{
+			{Album: qqmusic.Album{ID: 302, MID: "m302", Name: "evermore (deluxe version)"}},
+			{Album: qqmusic.Album{ID: 303, MID: "m303", Name: "Lover"}},
+		}, false, nil
+	}
+
+	posted := make(chan func(), 16)
+	a := newTestApp()
+	a.postFn = func(fn func()) { posted <- fn }
+	a.profile = &qqmusic.Profile{UserID: 88}
+
+	a.loadPurchased(purchasedAlbums, false)
+	pumpPosted(t, posted, func() bool {
+		d := a.purchased[purchasedAlbums]
+		return d != nil && d.page.loaded && !d.page.loading
+	})
+	d := a.purchased[purchasedAlbums]
+	if len(d.albums) != 2 {
+		t.Fatalf("first page was not deduplicated: got %d albums (%+v)", len(d.albums), d.albums)
+	}
+
+	a.morePurchased(purchasedAlbums, d)
+	pumpPosted(t, posted, func() bool {
+		return !d.page.loading && !d.page.more
+	})
+	if len(offsets) != 2 || offsets[0] != 0 || offsets[1] != 3 {
+		t.Fatalf("pagination offsets %v, want [0 3] based on raw server count", offsets)
+	}
+	if len(d.albums) != 3 {
+		t.Fatalf("cross-page duplicates were not removed: got %d albums (%+v)", len(d.albums), d.albums)
+	}
+
+	// Render the purchased albums grid and verify the previously duplicated album opens on click.
+	a.route = route{Page: pagePurchased, Tab: purchasedAlbums}
+	tt := ui.NewTester(a.view, 1180, 720)
+	tt.Frame()
+	if err := tt.Click("folklore (deluxe version)"); err != nil {
+		t.Fatal(err)
+	}
+	if a.route != (route{Page: pageAlbum, ID: 301}) {
+		t.Fatalf("clicking deduplicated album opened %+v, want album 301", a.route)
+	}
+
+	// Existing disk caches containing duplicates are deduplicated on load too.
+	cache := player.NewCache(t.TempDir(), 4<<20)
+	cache.KeepPurchasedAlbums(88, []qqmusic.AlbumProfile{
+		{Album: qqmusic.Album{ID: 301, MID: "m301", Name: "folklore (deluxe version)"}},
+		{Album: qqmusic.Album{ID: 301, MID: "m301", Name: "folklore (deluxe version)"}},
+	}, false)
+	a2 := newTestApp()
+	a2.pl.Cache = cache
+	a2.postFn = func(fn func()) { posted <- fn }
+	a2.profile = &qqmusic.Profile{UserID: 88}
+	a2.loadPurchased(purchasedAlbums, false)
+	pumpPosted(t, posted, func() bool {
+		d := a2.purchased[purchasedAlbums]
+		return d != nil && d.page.loaded && !d.page.loading
+	})
+	if got := len(a2.purchased[purchasedAlbums].albums); got != 1 {
+		t.Fatalf("cached duplicates were not deduplicated: got %d", got)
 	}
 }
