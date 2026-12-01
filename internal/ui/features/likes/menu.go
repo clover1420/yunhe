@@ -40,20 +40,30 @@ func SongItems(d Deps, tr *qqmusic.Track, pid int64) func(m *ui.Menu) {
 		if m.Item("复制链接").Chosen() {
 			d.Copy(tr.URL())
 		}
-		// Its artists' and album's pages, those NetEase has.
-		linked := tr.Album.ID != 0
+		// Its artists' and album's pages, those QQ has.
+		var artists []qqmusic.Artist
 		for _, ar := range tr.Artists {
-			linked = linked || ar.ID != 0
-		}
-		if linked {
-			m.Separator()
-		}
-		for _, ar := range tr.Artists {
-			if ar.ID != 0 && m.Item("查看歌手："+ar.Name).Chosen() {
-				d.OpenArtist(ar.ID)
+			if ar.ID != 0 {
+				artists = append(artists, ar)
 			}
 		}
-		if tr.Album.ID != 0 && m.Item("查看专辑："+tr.Album.Name).Chosen() {
+		if len(artists) > 0 || tr.Album.ID != 0 {
+			m.Separator()
+		}
+		if len(artists) == 1 {
+			if m.Item("查看歌手").Chosen() {
+				d.OpenArtist(artists[0].ID)
+			}
+		} else if len(artists) > 1 {
+			m.Submenu("查看歌手", func(m *ui.Menu) {
+				for _, ar := range artists {
+					if m.Item(ar.Name).Chosen() {
+						d.OpenArtist(ar.ID)
+					}
+				}
+			})
+		}
+		if tr.Album.ID != 0 && m.Item("查看专辑").Chosen() {
 			d.OpenAlbum(tr.Album.ID)
 		}
 		d.PlaylistItems(m, tr, pid)

@@ -19,6 +19,7 @@ type Taskbar struct {
 	CoverWin          *mygo.Window
 	Controls          *mygo.Window
 	ControlsOpen      bool
+	controlsInfo      ui.Handle
 	CoverReady        bool
 	Scrub             transport.State
 	Stop              func()
