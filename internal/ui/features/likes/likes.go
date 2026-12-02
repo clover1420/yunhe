@@ -210,13 +210,29 @@ func ProgramsAnswered(d Deps, uid int64, asked []int64, liked map[int64]bool) {
 // in on a spring while a ring swells around it and confetti flies out;
 // unliking lets it give a little.
 func Button(c *ui.Context, d Deps, tr *qqmusic.Track, size float32, color ui.Color, surface ...appui.ButtonSurface) ui.Element {
+	return button(c, d, tr, size, color, false, surface...)
+}
+
+// ButtonNotched is Button with its heart's upper right left open, for a
+// count to sit in.
+func ButtonNotched(c *ui.Context, d Deps, tr *qqmusic.Track, size float32, color ui.Color, surface ...appui.ButtonSurface) ui.Element {
+	return button(c, d, tr, size, color, true, surface...)
+}
+
+func button(c *ui.Context, d Deps, tr *qqmusic.Track, size float32, color ui.Color, notched bool, surface ...appui.ButtonSurface) ui.Element {
 	if tr.ProgramID != 0 {
 		AskPrograms(d, []int64{tr.ProgramID})
 	}
 	liked := IsLiked(d, tr)
 	icon, label := appui.IconHeart, "喜欢"
+	if notched {
+		icon = appui.IconHeartNotch
+	}
 	if liked {
 		icon, color, label = appui.IconHeartFill, theme.Accent(d.Palette.Dark, 9), "取消喜欢"
+		if notched {
+			icon = appui.IconHeartNotchFill
+		}
 	}
 	// The burst goes on a wrapper, which the heart's pop does not scale.
 	wrap := ui.Box(c).Center()

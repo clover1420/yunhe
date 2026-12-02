@@ -31,10 +31,6 @@ type commentKey struct {
 	id  int64
 }
 
-// commentNotchIcon is the speech bubble of appui.IconComment with its upper
-// right open, for the count to sit in.
-var commentNotchIcon = appui.StrokeIcon(`<path d="M13.46 3.12A9 9 0 0 0 4 16.1L2 22l5.9-2A9 9 0 0 0 20.81 10.18"/>`)
-
 // commentBadge is a count as cloudy's apps show one by a button: up to
 // 999+, then in 万 (w), up to 100w+.
 func commentBadge(n int) string {
@@ -81,7 +77,7 @@ func CommentButton(c *ui.Context, d Deps, size float32, color ui.Color) ui.Eleme
 		b.Children(func() {
 			icon := appui.IconComment
 			if n > 0 {
-				icon = commentNotchIcon
+				icon = appui.IconCommentNotch
 			}
 			ui.Icon(c, icon).Size(size*0.9, size*0.9).TextColor(fg)
 		})

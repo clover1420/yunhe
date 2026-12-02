@@ -6,6 +6,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"lilt/internal/media/qqmusic"
+	"lilt/internal/ui/base/theme"
 	"lilt/internal/ui/features/likes"
 )
 
@@ -94,16 +95,29 @@ func (a *app) likeButton(c *ui.Context, tr *qqmusic.Track, size float32, color u
 }
 
 // badgedLike is a heart with how many listeners like the song at its upper
-// right, once QQ has said.
+// right, once QQ has said: the count sits in a notch of the heart's upper
+// right, as cloudy's apps have it.
 func (a *app) badgedLike(c *ui.Context, tr *qqmusic.Track, size float32, color ui.Color, surface ...buttonSurface) ui.Element {
-	wrap := ui.Box(c).Center()
+	count := a.songFavCount(tr)
+	fs := max(9, size*0.44)
+	// The slot keeps room for four characters past the heart, so the ones
+	// beside it do not move as the count comes and goes.
+	slot := 8 + size*0.76 + 2.5*fs + 2
+	wrap := ui.Box(c).Width(slot).Height(size + 16).AlignItems(ui.Start)
 	wrap.Children(func() {
-		a.likeButton(c, tr, size, color, surface...)
-		if count := a.songFavCount(tr); count != "" {
-			ui.Text(c, count).FontSize(9).FontWeight(600).FontFeatures("tnum").LineHeight(1).
-				TextColor(color).Absolute().Top(8 - size*0.06 - 4.5).Left(8 + size*0.76).
-				SingleLine().PassThrough()
+		if count == "" {
+			a.likeButton(c, tr, size, color, surface...)
+			return
 		}
+		d := a.likesDeps()
+		shade := color
+		if likes.IsLiked(d, tr) {
+			shade = theme.Accent(a.pal.Dark, 9)
+		}
+		likes.ButtonNotched(c, d, tr, size, color, surface...)
+		ui.Text(c, count).FontSize(fs).FontWeight(700).FontFeatures("tnum").LineHeight(1).
+			TextColor(shade).Absolute().Top(8 - size*0.06 - fs/2).Left(8 + size*0.76).
+			SingleLine().PassThrough()
 	})
 	return wrap
 }
