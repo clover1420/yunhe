@@ -103,6 +103,7 @@ func RememberAlbums(albums []AlbumProfile) {
 		}
 	}
 }
+
 // knownTrack returns the subset of Track fields remembered for playback
 // resolution and sparse search completion; fields such as Fee, Privilege,
 // Alias, and ProgramID are intentionally omitted.
@@ -421,6 +422,9 @@ func parseTrack(o object) Track {
 		o = nested
 	}
 	if nested := obj(o["track_info"]); nested != nil {
+		o = nested
+	}
+	if nested := obj(o["track"]); nested != nil {
 		o = nested
 	}
 	t := Track{ID: number(o, "id", "songid", "songId"), MID: text(o, "mid", "songmid", "songMid"), Name: text(o, "title", "name", "songname", "songName"), Duration: number(o, "interval") * 1000}

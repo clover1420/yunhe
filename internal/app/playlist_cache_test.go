@@ -3,6 +3,7 @@ package app
 import (
 	"errors"
 	"fmt"
+	"sync"
 	"testing"
 	"time"
 
@@ -222,9 +223,13 @@ func TestSearchMineUsesDiskCacheAndBoundsMemory(t *testing.T) {
 		}
 	}
 
+	// searchMine fetches several playlists at once, so record safely.
+	var fetchedMu sync.Mutex
 	fetched := map[int64]bool{}
 	mineDetail = func(id int64) (*qqmusic.Playlist, error) {
+		fetchedMu.Lock()
 		fetched[id] = true
+		fetchedMu.Unlock()
 		return &qqmusic.Playlist{
 			ID:     id,
 			Name:   fmt.Sprintf("网络%d", id),

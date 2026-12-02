@@ -186,6 +186,8 @@ func (a *app) load(r route) {
 		a.loadPodcastTab()
 	case pagePurchased:
 		a.loadPurchased(r.Tab, false)
+	case pageRecent:
+		a.loadRecent(false)
 	case pageSettings:
 		a.measureCache()
 	case pageSquare:
@@ -240,6 +242,7 @@ func (a *app) sidebar(c *ui.Context) {
 			a.navItem(c, iconRadio, "电台", route{Page: pageFM})
 			a.navItem(c, iconCharts, "排行榜", route{Page: pageCharts})
 			a.navItem(c, iconPurchased, "已购音乐", route{Page: pagePurchased, Tab: purchasedAlbums})
+			a.navItem(c, iconRecent, "最近播放", route{Page: pageRecent})
 			if a.searched.Query != "" {
 				a.navItem(c, iconSearch, "搜索结果", a.searched)
 			}
@@ -424,6 +427,8 @@ func (a *app) content(c *ui.Context) {
 			a.podcastsPage(c)
 		case pagePurchased:
 			a.purchasedPage(c)
+		case pageRecent:
+			a.recentPage(c)
 		case pageSettings:
 			a.settingsPage(c)
 		case pageSongShelf:

@@ -66,6 +66,7 @@ var (
 	iconForward   = appui.IconForward
 	iconNote      = appui.IconNote
 	iconPurchased = appui.IconPurchased
+	iconRecent    = appui.IconRecent
 	iconHeart     = appui.IconHeart
 	iconHeartFill = appui.IconHeartFill
 	iconUser      = appui.IconUser

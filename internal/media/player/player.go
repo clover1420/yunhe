@@ -45,6 +45,8 @@ type Player struct {
 	// Changed, if set, hears that what plays, where it is or whether it
 	// plays changed.
 	Changed func()
+	// Started, if set, hears a loaded track begin to play, once per load.
+	Started func(*qqmusic.Track)
 
 	queue   []qqmusic.Track
 	order   []int // the queue's indices in play order: shuffled or not
@@ -900,6 +902,9 @@ func (p *Player) loadSkipping(at, skipped int, play bool, from time.Duration) {
 			if p.playing {
 				p.out.Play()
 				p.fade.fade(1, fadeIn, nil)
+				if p.Started != nil {
+					p.Started(&t)
+				}
 			}
 			p.sync()
 		})

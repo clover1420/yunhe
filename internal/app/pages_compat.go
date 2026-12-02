@@ -593,10 +593,57 @@ func (a *app) purchasedDeps() pages.PurchasedDeps {
 	}
 }
 
+func (a *app) recentDeps() pages.RecentDeps {
+	return pages.RecentDeps{
+		Palette:   a.pal,
+		Route:     &a.route,
+		SignedIn:  a.profile != nil,
+		OpenLogin: a.openLogin,
+		Insets:    a.insets,
+		Info: func() pages.RecentInfo {
+			d := a.recent
+			if d == nil {
+				return pages.RecentInfo{}
+			}
+			return pages.RecentInfo{
+				Songs: d.songs, Loaded: d.page.loaded, Loading: d.page.loading, Err: d.page.err,
+			}
+		},
+		State: func() *pages.ListState { return &a.recentScroll },
+		ListPage: func(c *ui.Context, key any, state *ui.ListState, body func()) {
+			a.listPageWithKey(c, key, state, body)
+		},
+		Skeleton: func(c *ui.Context, header func(*ui.Context)) {
+			a.trackSkeletonRows(c, a.pageShimmer(c), true, header)
+		},
+		PageFoot: func(c *ui.Context, retry func()) {
+			if d := a.recent; d != nil {
+				a.pageFoot(c, &d.page, retry)
+			}
+		},
+		Empty: a.empty,
+		TrackRows: func(c *ui.Context, key any, state *pages.ListState, tracks []qqmusic.Track, covers bool, header, foot func(*ui.Context)) {
+			d := a.listDeps()
+			if r := a.recent; r != nil && len(r.counts) > 0 {
+				d.PlayCount = func(tr *qqmusic.Track) int { return r.counts[tr.ID] }
+			}
+			pages.TrackRows(c, d, key, state, tracks, covers, header, foot)
+		},
+		Play: func(songs []qqmusic.Track) {
+			if a.pl.Shuffle() {
+				a.pl.ToggleShuffle()
+			}
+			a.pl.PlayQueue(songs, firstPlayable(songs))
+		},
+		Reload: a.reloadRecent,
+	}
+}
+
 func (a *app) searchPage(c *ui.Context)               { pages.SearchPage(c, a.searchDeps()) }
 func (a *app) userPage(c *ui.Context)                 { pages.UserPage(c, a.userDeps(), a.route.ID) }
 func (a *app) userRow(c *ui.Context, u *qqmusic.User) { pages.UserRow(c, a.userDeps(), u) }
 func (a *app) purchasedPage(c *ui.Context)            { pages.PurchasedPage(c, a.purchasedDeps()) }
+func (a *app) recentPage(c *ui.Context)               { pages.RecentPage(c, a.recentDeps()) }
 func (a *app) artistCard(c *ui.Context, ar *qqmusic.ArtistProfile) {
 	pages.ArtistCard(c, a.pagesDeps(), ar)
 }

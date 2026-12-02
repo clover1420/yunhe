@@ -49,6 +49,9 @@ type ListDeps struct {
 	Link        func(*ui.Context, string, ui.Color, ui.Color, navigation.Route)
 	Like        func(*ui.Context, *qqmusic.Track, float32, ui.Color, ...appui.ButtonSurface) ui.Element
 	PlayQueue   func(tracks []qqmusic.Track, at int)
+	// PlayCount tells, for a row, how often the listener played the song; it
+	// shows after the artists with a headset, and zero shows none.
+	PlayCount func(*qqmusic.Track) int
 }
 
 // TrackRows lists tracks under a header, which scrolls with them; a click
@@ -163,6 +166,14 @@ func TrackRows(c *ui.Context, d ListDeps, key any, state *ListState, tracks []qq
 					})
 					ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 						d.ArtistLinks(c, tr, p.Muted, p.Text).FontSize(12.5).SingleLine().Shrink(1).MinWidth(0)
+						if d.PlayCount != nil {
+							if n := d.PlayCount(tr); n > 0 {
+								ui.Row(c).Gap(3).AlignItems(ui.Center).Children(func() {
+									ui.Icon(c, appui.IconHeadset).Size(12, 12).TextColor(p.Faint)
+									ui.Textf(c, "%d", n).FontSize(11.5).FontFeatures("tnum").TextColor(p.Faint)
+								})
+							}
+						}
 						if tr.Reason != "" {
 							ui.Text(c, tr.Reason).FontSize(10.5).FontWeight(600).TextColor(p.Accent).Padding(1, 6).Radius(999).Background(p.Accent.Alpha(0.1)).SingleLine()
 						}

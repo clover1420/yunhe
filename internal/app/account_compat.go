@@ -125,6 +125,9 @@ func (a *app) signedIn(prof *qqmusic.Profile) {
 	a.purchasedEpoch++
 	a.purchased = [2]*purchasedData{}
 	a.purchasedScroll = [2]listScrollState{}
+	a.recent = nil
+	a.recentScroll = listScrollState{}
+	a.recentPlayID = 0
 	a.searches = map[route]*searchData{}
 	a.square = squareState{gen: a.square.gen + 1}
 	a.load(a.route)

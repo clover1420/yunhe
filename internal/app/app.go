@@ -31,6 +31,7 @@ const (
 	pagePodcast            = navigation.Podcast
 	pagePodcasts           = navigation.Podcasts
 	pagePurchased          = navigation.Purchased
+	pageRecent             = navigation.Recent
 	pageSettings           = navigation.Settings
 	pageSongShelf          = navigation.SongShelf
 	pageSquare             = navigation.Square
@@ -131,6 +132,9 @@ type app struct {
 	purchased       [2]*purchasedData
 	purchasedScroll [2]listScrollState
 	purchasedEpoch  int
+	recent          *recentData
+	recentScroll    listScrollState
+	recentPlayID    int64 // the track starting last reported to recent plays
 	// Each page keeps its place when navigating or while Now Playing covers it.
 	pageStates map[route]*pageScrollState
 	navScroll  ui.ScrollState
@@ -355,6 +359,7 @@ func Run() error {
 		a.art.SetDiskCache(a.pl.Cache)
 		a.cacheMoving = a.settings.PendingCacheDir != nil
 		a.pl.Changed = a.playerChanged
+		a.pl.Started = a.reportRecentPlay
 		a.initCaptions()
 		a.volume = a.settings.Volume
 		a.pl.SetVolume(a.volume)

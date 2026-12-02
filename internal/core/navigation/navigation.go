@@ -19,6 +19,7 @@ const (
 	Podcast
 	Podcasts
 	Purchased
+	Recent
 	Settings
 	SongShelf
 	Square
