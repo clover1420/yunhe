@@ -29,6 +29,10 @@ func (a *app) refreshLyricsTray() {
 func supportsDesktopLyrics() bool { return lyricsui.SupportsDesktopLyrics() }
 func supportsTaskbarLyrics() bool { return lyricsui.SupportsTaskbarLyrics() }
 
+// taskbarUsesDarkTheme lets the thumbnail toolbar follow the taskbar's own
+// light or dark appearance rather than the app's.
+var taskbarUsesDarkTheme = lyricsui.TaskbarUsesDarkTheme
+
 func (a *app) lyricsDeps() lyricsui.Deps {
 	return lyricsui.Deps{
 		Player:       a.pl,

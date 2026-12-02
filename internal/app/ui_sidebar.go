@@ -32,7 +32,7 @@ func (a *app) sidebarCover(pl *qqmusic.Playlist) string {
 // myPlaylists lists the listener's playlists under a header that opens
 // and closes them: those they made, if mine, with a button to make one
 // and a menu to rename them.
-func (a *app) myPlaylists(c *ui.Context, title string, lists []qqmusic.Playlist, mine bool, collapsed *bool) {
+func (a *app) myPlaylists(c *ui.Context, title string, lists []qqmusic.Playlist, mine bool, collapsed *bool, allowHover bool, glide *hoverGlideTarget) {
 	if len(lists) == 0 {
 		return
 	}
@@ -44,16 +44,14 @@ func (a *app) myPlaylists(c *ui.Context, title string, lists []qqmusic.Playlist,
 			*collapsed = !*collapsed
 		}
 		b.Expanded(!*collapsed)
-		if b.Hovered() {
-			b.Background(a.sidebarSurface(c, p.Hover, 0.035))
-		}
+		fg := sidebarForeground(b, p, p.Faint, allowHover)
 		b.Children(func() {
-			ui.Text(c, title).FontSize(11.5).FontWeight(600).TextColor(p.Faint).Grow(1)
+			ui.Text(c, title).FontSize(11.5).FontWeight(600).TextColor(fg).Grow(1)
 			arrow := iconDown
 			if *collapsed {
 				arrow = iconForward
 			}
-			ui.Icon(c, arrow).Size(12, 12).TextColor(p.Faint)
+			ui.Icon(c, arrow).Size(12, 12).TextColor(fg)
 		})
 		if mine && iconButton(c.Key("new"), iconPlus, 13, p.Faint, "新建歌单").Size(26, 26).Radius(8).Clicked() {
 			a.newPlaylist(nil)
@@ -66,10 +64,11 @@ func (a *app) myPlaylists(c *ui.Context, title string, lists []qqmusic.Playlist,
 		pl := &lists[i]
 		selected := a.route.Page == pagePlaylist && a.route.ID == pl.ID && !a.nowPlaying
 		b := ui.ButtonBase(c.Key(pl.ID)).Height(34).PaddingX(7).Gap(10).Radius(8).AlignItems(ui.Center).Justify(ui.Start).FocusRing(false).Label(pl.Name)
-		a.styleSidebarItem(c, b, selected)
+		glide.Row(b, selected, allowHover && b.Hovered())
+		fg := a.styleSidebarItem(c, b, selected, allowHover)
 		b.Children(func() {
 			a.cover(c, a.sidebarCover(pl), 80, 22, 5)
-			ui.Text(c, pl.Name).FontSize(13).TextColor(p.Text).SingleLine().Shrink(1).MinWidth(0)
+			ui.Text(c, pl.Name).FontSize(13).FontWeight(500).TextColor(fg).SingleLine().Shrink(1).MinWidth(0)
 		})
 		if mine && pl.SpecialType != 5 {
 			b.ContextMenu(func(m *ui.Menu) {

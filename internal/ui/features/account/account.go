@@ -11,6 +11,7 @@ import (
 	"lilt/internal/media/art"
 	"lilt/internal/media/qqmusic"
 	"lilt/internal/ui/base/appui"
+	"lilt/internal/ui/base/hoverfx"
 	"lilt/internal/ui/base/theme"
 )
 
@@ -53,11 +54,16 @@ type Deps struct {
 	PaneSolid  func(e ui.Element, radius float32, onDark bool) ui.Element
 	Line       func() ui.Color
 	QRSkeleton func(c *ui.Context, pad float32) ui.Element
-	Sidebar    func(c *ui.Context, fallback ui.Color, opacity float32) ui.Color
-	Avatar     func(c *ui.Context, url string, size float32, empty ui.Color)
-	OpenLogin  func()
-	OpenUser   func(id int64)
-	SignOut    func()
+	// OpenBg is the account row's background while its menu is open, over
+	// the sidebar's material.
+	OpenBg    func(c *ui.Context) ui.Color
+	Avatar    func(c *ui.Context, url string, size float32, empty ui.Color)
+	OpenLogin func()
+	OpenUser  func(id int64)
+	SignOut   func()
+
+	// Glide is the sidebar's hover capsule, which the account row follows.
+	Glide *hoverfx.Target
 }
 
 // RestoreState is how restoring the saved login is going.
@@ -274,9 +280,11 @@ func Row(c *ui.Context, d Deps) {
 	p := d.Palette
 	open := d.AccountOpen
 	b := ui.ButtonBase(c.Key("account")).Height(40).PaddingX(8).Gap(10).Radius(10).AlignItems(ui.Center).Justify(ui.Start).FocusRing(false)
-	if b.Hovered() || *open {
-		b.Background(d.Sidebar(c, p.Hover, 0.035))
+	d.Glide.Row(b, *open, b.Hovered())
+	if *open {
+		b.Background(d.OpenBg(c))
 	}
+	fg := hoverfx.SidebarForeground(b, p, p.Muted, true)
 	if d.Profile() == nil {
 		status := "未登录"
 		if d.Restore.Loading {
@@ -286,9 +294,9 @@ func Row(c *ui.Context, d Deps) {
 		}
 		b.Label("账户").Expanded(*open).Children(func() {
 			ui.Box(c).Size(26, 26).Radius(13).Background(p.Press).Center().Children(func() {
-				ui.Icon(c, appui.IconUser).Size(14, 14).TextColor(p.Muted)
+				ui.Icon(c, appui.IconUser).Size(14, 14).TextColor(fg)
 			})
-			ui.Text(c, status).FontSize(13).FontWeight(500).TextColor(p.Muted).Grow(1)
+			ui.Text(c, status).FontSize(13).FontWeight(500).TextColor(fg).Grow(1)
 			ui.Icon(c, appui.IconUpDown).Size(13, 13).TextColor(p.Faint)
 		})
 		if b.Clicked() {

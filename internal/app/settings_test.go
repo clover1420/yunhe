@@ -164,8 +164,6 @@ func TestSettingsFrames(t *testing.T) {
 	if dir == "" {
 		t.Skip()
 	}
-	checks, downloads, checked := true, false, 0
-	defer fakeUpdater(&checks, &downloads, &checked)()
 	for _, dark := range []bool{false, true} {
 		for _, width := range []int{480, 560, 880} {
 			a := newTestApp()
@@ -180,7 +178,7 @@ func TestSettingsFrames(t *testing.T) {
 				pending := filepath.Join(t.TempDir(), "另一个磁盘")
 				a.settings.PendingCacheDir = &pending
 			}
-			a.updates = true
+			a.update.state, a.update.release = updateAvailable, &updateRelease{Version: "0.5.3"}
 			view, height := a.settingsView, 1400
 			if width == 880 {
 				a.cacheMoving = true
@@ -302,6 +300,54 @@ func TestProgressEffectSettings(t *testing.T) {
 		}
 		if restored.Smoke != (choice.effect == progressSmoke) {
 			t.Fatalf("after choosing %q, saved smoke compatibility = %t", choice.label, restored.Smoke)
+		}
+	}
+}
+
+// The backdrop menu migrates legacy Fog and saves both fields for every selection.
+func TestSettingsBackdropStyle(t *testing.T) {
+	a := newTestApp()
+	a.settings = defaultSettings()
+	if got := a.settings.BackdropStyleMode(); got != backdropFrosted {
+		t.Fatalf("default backdrop = %q, want %q", got, backdropFrosted)
+	}
+	for _, saved := range []string{`{"fog":true}`, `{"fog":true,"backdropStyle":"unknown"}`} {
+		var legacy settings
+		if err := json.Unmarshal([]byte(saved), &legacy); err != nil {
+			t.Fatal(err)
+		}
+		if got := legacy.BackdropStyleMode(); got != backdropFog {
+			t.Fatalf("%s resolved to %q, want %q", saved, got, backdropFog)
+		}
+	}
+	a.settings.Fog = true
+	// The backdrop selector lives on the playback category.
+	a.settingsTab = int(settingsPlayback)
+	a.settings.Path = filepath.Join(t.TempDir(), "settings.json")
+	tt := ui.NewTester(a.settingsView, 900, 2000)
+	tt.Frame()
+	for _, choice := range []struct{ label, style string }{
+		{"流光", backdropFlow}, {"烟雾", backdropFog}, {"关闭", backdropFrosted},
+	} {
+		if err := tt.Click("选择动态背景"); err != nil {
+			t.Fatal(err)
+		}
+		if err := tt.Click(choice.label); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		b, err := os.ReadFile(a.settings.Path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var restored settings
+		if err := json.Unmarshal(b, &restored); err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range []settings{a.settings, restored} {
+			if s.BackdropStyle != choice.style || s.Fog != (choice.style == backdropFog) {
+				t.Fatalf("after choosing %q, style = %q, fog = %t", choice.label, s.BackdropStyle, s.Fog)
+			}
 		}
 	}
 }

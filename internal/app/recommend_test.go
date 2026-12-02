@@ -447,6 +447,12 @@ func TestSongShelfLikeAndMenu(t *testing.T) {
 		ui.Column(c).Fill().Children(func() { a.songShelfRow(c, shelf, 0) })
 	}, 400, 200)
 	tt.Frame()
+	row, ok := tt.Find(shelf.Tracks[0].Name)
+	if !ok {
+		t.Fatal("shelf song missing")
+	}
+	tt.Move(row.X+12, row.Y+12)
+	tt.Advance(rowHoverRevealDelay + 10*time.Millisecond)
 	if err := tt.Click("喜欢"); err != nil {
 		t.Fatal(err)
 	}

@@ -27,6 +27,15 @@ func (a *app) suggestDeps() suggest.Deps {
 		State:         &a.suggestions,
 		Post:          a.post,
 		PaneSolid:     a.paneSolid,
+		Colors: func(c *ui.Context) suggest.FieldColors {
+			sp := a.sidebarColors(c)
+			return suggest.FieldColors{
+				Background: sp.searchBg,
+				Hover:      sp.searchHoverBg,
+				Border:     sp.searchBorder,
+				Focus:      sp.searchFocusBg,
+			}
+		},
 		Fetch: func(ctx context.Context, q string) (qqmusic.Suggestions, error) {
 			return searchSuggest(ctx, q)
 		},

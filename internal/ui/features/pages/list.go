@@ -9,6 +9,7 @@ import (
 	"lilt/internal/media/player"
 	"lilt/internal/media/qqmusic"
 	"lilt/internal/ui/base/appui"
+	"lilt/internal/ui/base/hoverfx"
 	"lilt/internal/ui/base/theme"
 	"lilt/internal/ui/base/transport"
 )
@@ -85,8 +86,10 @@ func TrackRows(c *ui.Context, d ListDeps, key any, state *ListState, tracks []qq
 	// scrolled away from its start or end has content under the bars.
 	*d.UnderTop, *d.UnderBottom = true, true
 	rows := len(tracks) + 1 + len(footer)
-	ui.List(c.Key(key), &state.ListState, rows).TrackScroll(&state.Scroll).Grow(1).
-		Padding(top+PageGap, Pad-12, bottom+32, Pad-12).ScrollbarInsets(top, 0, bottom, 0).
+	list := ui.List(c.Key(key), &state.ListState, rows).TrackScroll(&state.Scroll)
+	allowHover := hoverfx.ScrollAllowed(c, list, state.Scroll.Y)
+	glide := hoverfx.Glide(c, list, hoverfx.HoverTint(p), 10, hoverfx.ListGlideDuration, top, bottom)
+	list.Grow(1).Padding(top+PageGap, Pad-12, bottom+32, Pad-12).ScrollbarInsets(top, 0, bottom, 0).
 		Rows(func(item ui.ListRow) {
 			c := item.Context
 			i := item.Index
@@ -116,31 +119,27 @@ func TrackRows(c *ui.Context, d ListDeps, key any, state *ListState, tracks []qq
 			if r := row.Bounds(); current >= 0 && !measured && r.H > 0 {
 				currentTop, measured = r.Y+float32(current-i)*TrackRowHeight, true
 			}
-			hovered := row.Hovered()
-			bg := ui.Transparent
-			switch {
-			case playing && row.Pressed():
-				bg = theme.Accent(p.Dark, 5)
-			case playing && hovered:
-				bg = theme.Accent(p.Dark, 4)
-			case playing:
-				bg = theme.Accent(p.Dark, 3)
-			case hovered:
-				bg = p.Hover
-			}
-			row.Background(row.AnimateColor("bg", bg, ui.Animation{Duration: 100 * time.Millisecond}))
+			hovered := allowHover && row.Hovered()
+			glide.Background(row, p, playing, hovered)
+			revealed := hoverfx.RowReveal(c, row, hovered)
 			if !tr.Playable() {
 				row.Opacity(0.42)
 			}
 			row.Children(func() {
-				ui.Box(c).Width(26).Center().Children(func() {
-					switch {
-					case playing:
+				slot := ui.Box(c).Size(26, 20).Center()
+				playAlpha := slot.AnimateTo("play-icon", hoverfx.BoolFloat(!playing && revealed && tr.Playable()), ui.Animation{Duration: hoverfx.RowFadeDuration})
+				slot.Children(func() {
+					if playing {
 						NowPlayingBars(c, d, p.Accent)
-					case hovered && tr.Playable():
-						ui.Icon(c, appui.IconPlay).Size(13, 13).TextColor(p.Text)
-					default:
-						ui.Textf(c, "%d", i+1).FontSize(13).FontFeatures("tnum").TextColor(p.Faint)
+						return
+					}
+					if 1-playAlpha > 0.01 {
+						ui.Textf(c, "%d", i+1).FontSize(13).FontFeatures("tnum").TextColor(p.Faint).Opacity(1 - playAlpha)
+					}
+					if playAlpha > 0.01 {
+						ui.Box(c).Absolute().Fill().Center().Opacity(playAlpha).PassThrough().Children(func() {
+							ui.Icon(c, appui.IconPlay).Size(13, 13).TextColor(p.Text)
+						})
 					}
 				})
 				if covers {
@@ -189,11 +188,10 @@ func TrackRows(c *ui.Context, d ListDeps, key any, state *ListState, tracks []qq
 						}
 					})
 				}
-				// A liked song's heart shows; the others' as the pointer is on them.
-				ui.Box(c).Size(32, 32).Center().Children(func() {
-					if d.Liked[tr.ID] || hovered {
-						d.Like(c.Key("like"), tr, 15, p.Muted)
-					}
+				// A liked song's heart shows; the others' as the pointer rests
+				// on the row.
+				rowLikeButton(c, d.Liked[tr.ID], revealed, func() {
+					d.Like(c.Key("like"), tr, 15, p.Muted)
 				})
 				ui.Text(c, appui.Clock(tr.Length())).FontSize(12.5).FontFeatures("tnum").TextColor(p.Faint).Width(44).TextAlign(ui.End)
 			})
@@ -218,6 +216,21 @@ func NowPlayingBars(c *ui.Context, d ListDeps, color ui.Color) {
 			p.AnimationFrame()
 		}
 	})
+}
+
+// rowLikeButton keeps a liked heart visible and fades in the others once the
+// pointer has rested on the row.
+func rowLikeButton(c *ui.Context, liked, revealed bool, like func()) {
+	slot := ui.Box(c).Size(32, 32).Center()
+	alpha := slot.AnimateTo("heart-reveal", hoverfx.BoolFloat(revealed || liked), ui.Animation{Duration: hoverfx.RowFadeDuration})
+	if liked {
+		alpha = 1
+	}
+	if liked || revealed || alpha > 0.01 {
+		slot.Children(func() {
+			ui.Box(c).Center().Opacity(alpha).IgnoreInput(!liked && !revealed).Children(like)
+		})
+	}
 }
 
 // LocateTrackButton floats the button that brings the song playing into view.

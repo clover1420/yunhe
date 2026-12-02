@@ -19,6 +19,7 @@ type quietState = nowplaying.QuietState
 var (
 	backdropColors = nowplaying.BackdropColors
 	drawFog        = nowplaying.DrawFog
+	drawFlow       = nowplaying.DrawFlow
 )
 
 const backdropFrame = nowplaying.BackdropFrame

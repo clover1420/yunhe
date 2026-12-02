@@ -42,6 +42,14 @@ var (
 	fillIcon   = appui.FillIcon
 )
 
+// The transport paths the taskbar's thumbnail toolbar renders into icons.
+const (
+	iconPlayPath  = appui.IconPlayPath
+	iconPausePath = appui.IconPausePath
+	iconNextPath  = appui.IconNextPath
+	iconPrevPath  = appui.IconPrevPath
+)
+
 var (
 	iconPlay      = appui.IconPlay
 	iconPause     = appui.IconPause
@@ -53,7 +61,6 @@ var (
 	iconVolume    = appui.IconVolume
 	iconVolumeLow = appui.IconVolumeLow
 	iconMute      = appui.IconMute
-	iconSearch    = appui.IconSearch
 	iconLocate    = appui.IconLocate
 	iconHome      = appui.IconHome
 	iconDaily     = appui.IconDaily

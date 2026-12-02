@@ -1,29 +1,216 @@
 package app
 
 import (
+	"context"
+	"time"
+
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/plugins/updater"
-	"github.com/egoist/mygo/plugins/updater/native"
 )
 
-// The update plugin's check and preferences, which tests swap: they don't
-// use the plugin, whose functions panic without it.
+// updateRelease is what the updater found, as the app shows and installs it.
+type updateRelease struct {
+	Version string
+	Notes   string
+	Date    time.Time
+	Install func(context.Context, func(downloaded, total int64)) error
+}
+
 var (
-	checkForUpdates    = updater.CheckForUpdates
-	updateChecks       = updater.AutomaticChecks
-	setUpdateChecks    = updater.SetAutomaticChecks
-	updateDownloads    = updater.AutomaticDownloads
-	setUpdateDownloads = updater.SetAutomaticDownloads
-	lastUpdateCheck    = updater.LastCheck
+	updaterEnabled = mygo.Updater.Enabled
+	updaterCheck   = func(ctx context.Context) (*updateRelease, error) {
+		release, err := mygo.Updater.Check(ctx)
+		if err != nil || release == nil {
+			return nil, err
+		}
+		return &updateRelease{release.Version, release.Notes, release.Date, release.Install}, nil
+	}
+	updaterRelaunch = func() { mygo.App.Relaunch() }
 )
 
-// useUpdater checks GitHub's releases for a new version soon after launch
-// and then once a day, and offers it in an update window of native UI, in
-// Chinese. It must run before App.Run.
-func (a *app) useUpdater() {
-	mygo.Use(native.New(updater.Options{Language: "zh-Hans"}))
-	a.updates = true
-	// A check or an answer in the update window changes what the settings
-	// show.
-	updater.OnChange(a.redraw)
+type updateState uint8
+
+const (
+	updateIdle updateState = iota
+	updateAvailable
+	updateDownloading
+	updateInstalling
+	updateReady
+	updateFailed
+)
+
+type appUpdate struct {
+	state             updateState
+	release           *updateRelease
+	downloaded, total int64
+	progress          float32
+
+	timer    *time.Timer
+	checking bool
+	manual   bool
+}
+
+// startUpdateChecks checks for a new version soon after launch and then once
+// an hour, and again when the computer wakes from sleep.
+func (a *app) startUpdateChecks() {
+	const initialDelay = 10 * time.Second
+	a.update.timer = time.AfterFunc(initialDelay, func() {
+		mygo.RunOnMain(func() {
+			if !a.quitting {
+				a.update.timer.Reset(time.Hour)
+				a.checkForUpdates(false)
+			}
+		})
+	})
+	off := mygo.Power.OnResume(func() {
+		if !a.quitting {
+			a.update.timer.Reset(initialDelay)
+		}
+	})
+	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
+		a.update.timer.Stop()
+		off()
+	})
+}
+
+func (a *app) checkForUpdates(manual bool) {
+	u := &a.update
+	if a.quitting || (!manual && !a.settings.AutoCheckUpdatesEnabled()) {
+		return
+	}
+	switch u.state {
+	case updateReady:
+		if manual {
+			a.showUpdateMain()
+			a.updateToast("新版本已就绪，点击侧边栏重启更新")
+		}
+		return
+	case updateDownloading, updateInstalling:
+		if manual {
+			a.showUpdateMain()
+		}
+		return
+	}
+	if !updaterEnabled() {
+		if manual {
+			a.updateToast("当前构建不支持在线更新")
+		}
+		return
+	}
+	u.manual = u.manual || manual
+	if u.checking {
+		return
+	}
+	u.checking = true
+	check := updaterCheck
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		release, err := check(ctx)
+		a.postUpdate(func() {
+			manual := u.manual
+			u.checking, u.manual = false, false
+			if u.state == updateDownloading || u.state == updateInstalling || u.state == updateReady {
+				return
+			}
+			if err != nil {
+				if manual {
+					a.updateToast("检查更新失败")
+				}
+				return
+			}
+			a.settings.LastUpdateCheck = time.Now()
+			a.settings.Save()
+			if release == nil {
+				u.state, u.release = updateIdle, nil
+				if manual {
+					a.updateToast("已是最新版本")
+				}
+			} else {
+				if u.state != updateFailed || u.release == nil || u.release.Version != release.Version {
+					u.state = updateAvailable
+				}
+				u.release = release
+				if manual {
+					a.showUpdateMain()
+				}
+			}
+			a.redraw()
+		})
+	}()
+}
+
+func (a *app) activateUpdate() {
+	u := &a.update
+	switch u.state {
+	case updateReady:
+		updaterRelaunch()
+	case updateAvailable, updateFailed:
+		u.state, u.downloaded, u.total, u.progress = updateDownloading, 0, 0, 0
+		a.redraw()
+		install := u.release.Install
+		go func() {
+			lastPaint := time.Time{}
+			lastState := updateDownloading
+			err := install(context.Background(), func(downloaded, total int64) {
+				state, progress := updateDownloading, float32(0)
+				if total > 0 {
+					progress = clamp01(float32(downloaded) / float32(total))
+					if downloaded >= total {
+						state = updateInstalling
+					}
+				}
+				// MyGo can fall back from a delta to the full archive. Publish
+				// phase changes immediately, including the return to downloading.
+				now := time.Now()
+				if state == lastState && now.Sub(lastPaint) < 50*time.Millisecond {
+					return
+				}
+				lastPaint, lastState = now, state
+				a.postUpdate(func() {
+					u.state, u.downloaded, u.total, u.progress = state, downloaded, total, progress
+				})
+			})
+			a.postUpdate(func() {
+				u.state = updateReady
+				if err != nil {
+					u.state = updateFailed
+					a.toast = "更新失败，点击可重试"
+				}
+				a.redraw()
+			})
+		}()
+	}
+}
+
+func (a *app) postUpdate(fn func()) {
+	if a.postFn != nil {
+		a.postFn(fn)
+		return
+	}
+	a.post(fn)
+}
+
+func (a *app) showUpdateMain() {
+	if a.win != nil && (!a.win.IsVisible() || a.win.IsMinimized()) {
+		a.showMain()
+	}
+}
+
+func (a *app) updateToast(message string) {
+	a.showUpdateMain()
+	a.toast = message
+	a.redraw()
+}
+
+// updateStatus tells the settings what the update found is.
+func (a *app) updateStatus() string {
+	switch a.update.state {
+	case updateAvailable:
+		if a.update.release != nil {
+			return "发现新版本 " + updateVersion(a.update.release.Version)
+		}
+	case updateReady:
+		return "新版本已就绪"
+	}
+	return ""
 }

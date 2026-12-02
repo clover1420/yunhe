@@ -163,7 +163,9 @@ func (a *app) accountDeps() accountpkg.Deps {
 		QRSkeleton: func(c *ui.Context, pad float32) ui.Element {
 			return skeleton.QR(c, shimmer{Base: shade(3), Sheen: shade(1)}.In(c), pad)
 		},
-		Sidebar:   a.sidebarSurface,
+		OpenBg: func(c *ui.Context) ui.Color {
+			return a.sidebarColors(c).accountOpenBg
+		},
 		Avatar:    a.avatar,
 		OpenLogin: a.openLogin,
 		OpenUser:  func(id int64) { a.open(route{Page: pageUser, ID: id}) },
@@ -199,6 +201,8 @@ func (a *app) loginDialog(c *ui.Context) {
 	accountpkg.Dialog(c, a.accountDeps())
 }
 
-func (a *app) accountRow(c *ui.Context) {
-	accountpkg.Row(c, a.accountDeps())
+func (a *app) accountRow(c *ui.Context, glide *hoverGlideTarget) {
+	d := a.accountDeps()
+	d.Glide = glide
+	accountpkg.Row(c, d)
 }

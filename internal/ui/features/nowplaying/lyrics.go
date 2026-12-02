@@ -15,6 +15,7 @@ import (
 	"lilt/internal/media/player"
 	"lilt/internal/media/qqmusic"
 	"lilt/internal/ui/base/appui"
+	"lilt/internal/ui/base/hoverfx"
 	"lilt/internal/ui/base/theme"
 )
 
@@ -216,6 +217,10 @@ func TimedLines(c *ui.Context, l Lyrics, scroll ui.Element, lines []lyrics.Line,
 	if st.Center {
 		align = ui.Center
 	}
+	allowHover := true
+	if l.Scroll != nil {
+		allowHover = hoverfx.ScrollAllowed(c, scroll, l.Scroll.Y+lag)
+	}
 	scroll.Children(func() {
 		col := ui.Column(c).Gap(6).Translate(0, -lag)
 		if st.Center {
@@ -227,10 +232,13 @@ func TimedLines(c *ui.Context, l Lyrics, scroll ui.Element, lines []lyrics.Line,
 				b := ui.ButtonBase(c.Key(i)).Column().AlignItems(align).Padding(10, 12).Radius(14).Gap(6).FocusRing(false).Label(line.Text)
 				on := i == cur
 				alpha := float32(0.28)
-				if on {
+				switch {
+				case on:
 					alpha = 1
-				} else if b.Hovered() {
-					alpha = 0.55
+				case b.Pressed():
+					alpha = 0.88
+				case b.FocusVisible() || (allowHover && b.Hovered()):
+					alpha = 0.72
 				}
 				// Other lines blur the farther they are from the one sung,
 				// as the perspective lyrics always did.
@@ -244,9 +252,6 @@ func TimedLines(c *ui.Context, l Lyrics, scroll ui.Element, lines []lyrics.Line,
 				if st.Quiet {
 					// Nearly gone under a hot comment.
 					alpha *= QuietFaded
-				}
-				if b.Hovered() {
-					b.Background(white.Alpha(0.06))
 				}
 				scale := float32(0.94)
 				if on {

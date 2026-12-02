@@ -8,6 +8,7 @@ import (
 	"lilt/internal/core/navigation"
 	"lilt/internal/media/qqmusic"
 	"lilt/internal/ui/base/appui"
+	"lilt/internal/ui/base/hoverfx"
 	"lilt/internal/ui/base/theme"
 )
 
@@ -51,17 +52,18 @@ type SearchDeps struct {
 	More func()
 	Show func(navigation.Route)
 
-	Tracks        func(*ui.Context, []qqmusic.Track, func(*ui.Context), func(*ui.Context))
-	ScrollPage    func(*ui.Context, func())
-	Skeleton      func(*ui.Context, func(*ui.Context))
-	CardsSkeleton func(*ui.Context)
-	PageFoot      func(*ui.Context, func())
-	Empty         func(*ui.Context, string)
+	Tracks         func(*ui.Context, []qqmusic.Track, func(*ui.Context), func(*ui.Context))
+	ScrollPage     func(*ui.Context, func())
+	ScrollPageRows func(*ui.Context, func(bool, *hoverfx.Target))
+	Skeleton       func(*ui.Context, func(*ui.Context))
+	CardsSkeleton  func(*ui.Context)
+	PageFoot       func(*ui.Context, func())
+	Empty          func(*ui.Context, string)
 
 	ArtistCard func(*ui.Context, *qqmusic.ArtistProfile)
 	AlbumGrid  func(*ui.Context, []qqmusic.AlbumProfile)
-	UserRow    func(*ui.Context, *qqmusic.User)
-	PodcastRow func(*ui.Context, *qqmusic.Podcast)
+	UserRow    func(*ui.Context, *qqmusic.User, bool, *hoverfx.Target)
+	PodcastRow func(*ui.Context, *qqmusic.Podcast, bool, *hoverfx.Target)
 }
 
 // SearchPage shows what a search found, of the kind searched for.
@@ -83,7 +85,7 @@ func SearchPage(c *ui.Context, d SearchDeps) {
 		d.Tracks(c, info.Songs, header, foot)
 		return
 	}
-	d.ScrollPage(c, func() {
+	body := func(allowHover bool, glide *hoverfx.Target) {
 		header(c)
 		switch r.Kind {
 		case qqmusic.SearchArtists:
@@ -96,11 +98,11 @@ func SearchPage(c *ui.Context, d SearchDeps) {
 			d.AlbumGrid(c, info.Albums)
 		case qqmusic.SearchUsers:
 			for i := range info.Users {
-				d.UserRow(c.Key(info.Users[i].UserID), &info.Users[i])
+				d.UserRow(c.Key(info.Users[i].UserID), &info.Users[i], allowHover, glide)
 			}
 		case qqmusic.SearchPodcasts:
 			for i := range info.Podcasts {
-				d.PodcastRow(c.Key(info.Podcasts[i].ID), &info.Podcasts[i])
+				d.PodcastRow(c.Key(info.Podcasts[i].ID), &info.Podcasts[i], allowHover, glide)
 			}
 		}
 		if !info.Loaded && info.Loading {
@@ -111,7 +113,12 @@ func SearchPage(c *ui.Context, d SearchDeps) {
 		if info.Loaded && info.Len == 0 {
 			d.Empty(c, "没有找到相关结果")
 		}
-	})
+	}
+	if d.ScrollPageRows != nil {
+		d.ScrollPageRows(c, body)
+	} else {
+		d.ScrollPage(c, func() { body(true, nil) })
+	}
 }
 
 // searchHeader is what was searched for, how many it found, and the tabs

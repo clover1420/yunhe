@@ -24,6 +24,8 @@ const artistPhotoSize = pages.PhotoSize
 
 type spinState = pages.SpinState
 
+type dailyBackdropCache = pages.DailyBackdropCache
+
 const (
 	dailyHeight = pages.DailyHeight
 	dailyRadius = pages.DailyRadius
@@ -45,6 +47,7 @@ func (a *app) dailyDeps() pages.DailyDeps {
 		Daily:     a.daily,
 		SignedIn:  a.profile != nil,
 		Sidebar:   sidebarWidth,
+		Backdrop:  &a.dailyBackdrop,
 		SongItems: a.songItems,
 		ArtistLinks: func(c *ui.Context, tr *qqmusic.Track, color, hover ui.Color) ui.Element {
 			return a.artistLinks(c, tr, color, hover)
@@ -193,7 +196,7 @@ func (a *app) fmPage(c *ui.Context) {
 }
 
 func (a *app) dailyCard(c *ui.Context, now time.Time) {
-	pages.DailyCard(c, a.dailyDeps(), now)
+	pages.DailyCard(c, a.dailyDeps(), now, true)
 }
 
 func (a *app) dailyPage(c *ui.Context) {
@@ -201,7 +204,7 @@ func (a *app) dailyPage(c *ui.Context) {
 }
 
 func (a *app) dailyPicks(c *ui.Context, songs []qqmusic.Track) {
-	pages.DailyPicks(c, a.dailyDeps(), songs)
+	pages.DailyPicks(c, a.dailyDeps(), songs, true)
 }
 
 const (
@@ -302,7 +305,8 @@ func (a *app) podcastDeps() pages.PodcastDeps {
 			s := a.pageShimmer(c)
 			a.trackSkeleton(c, s, true, func(c *ui.Context) { a.playlistHeaderSkeleton(c, s) })
 		},
-		ScrollPage: a.scrollPage,
+		ScrollPage:     a.scrollPage,
+		ScrollPageRows: a.scrollPageRows,
 		PageFoot: func(c *ui.Context, more func()) {
 			if d := a.podcasts[id]; d != nil {
 				a.pageFoot(c, &d.page, more)
@@ -361,14 +365,14 @@ func (a *app) podcastsPage(c *ui.Context) {
 	pages.PodcastsPage(c, a.podcastsDeps())
 }
 
-func (a *app) podcastRow(c *ui.Context, pod *qqmusic.Podcast) {
-	pages.PodcastRow(c, a.podcastDeps(), pod)
+func (a *app) podcastRow(c *ui.Context, pod *qqmusic.Podcast, allowHover bool, glide *hoverGlideTarget) {
+	pages.PodcastRow(c, a.podcastDeps(), pod, allowHover, glide)
 }
 
 func (a *app) programRow(c *ui.Context, d *podcastData, i int, cur *qqmusic.Track) {
 	dep := a.podcastDeps()
 	dep.PlayProgram = func(i int) { a.playProgram(d, i) }
-	pages.ProgramRow(c, dep, pages.PodcastInfo{Podcast: d.podcast, Programs: d.programs}, i)
+	pages.ProgramRow(c, dep, pages.PodcastInfo{Podcast: d.podcast, Programs: d.programs}, i, true, nil)
 }
 
 func (a *app) podcastCard(c *ui.Context, pod *qqmusic.Podcast) {
@@ -407,6 +411,7 @@ func (a *app) shelfDeps() pages.ShelfDeps {
 		Like: func(c *ui.Context, tr *qqmusic.Track, size float32, color ui.Color) {
 			a.likeButton(c, tr, size, color)
 		},
+		Liked:     func(tr *qqmusic.Track) bool { return a.liked[tr.ID] },
 		SongItems: a.songItems,
 		Bars:      a.nowPlayingBars,
 		Action: func(c *ui.Context, label, icon string) ui.Element {
@@ -434,15 +439,15 @@ func (a *app) shelfDeps() pages.ShelfDeps {
 var shelfHasPlayable = pages.ShelfHasPlayable
 
 func (a *app) songShelfSection(c *ui.Context, start, end int) {
-	pages.SongShelfSection(c, a.shelfDeps(), start, end)
+	pages.SongShelfSection(c, a.shelfDeps(), start, end, true)
 }
 
 func (a *app) songShelfRow(c *ui.Context, shelf *qqmusic.SongShelf, i int) {
-	pages.SongShelfRow(c, a.shelfDeps(), shelf, i)
+	pages.SongShelfRow(c, a.shelfDeps(), shelf, i, true)
 }
 
 func (a *app) songShelf(c *ui.Context, shelf *qqmusic.SongShelf) {
-	pages.SongShelfCard(c, a.shelfDeps(), shelf)
+	pages.SongShelfCard(c, a.shelfDeps(), shelf, true)
 }
 
 func (a *app) songShelfPage(c *ui.Context) {
@@ -475,7 +480,8 @@ func (a *app) searchDeps() pages.SearchDeps {
 		Tracks: func(c *ui.Context, songs []qqmusic.Track, header, foot func(*ui.Context)) {
 			a.trackRows(c, songs, true, header, foot)
 		},
-		ScrollPage: a.scrollPage,
+		ScrollPage:     a.scrollPage,
+		ScrollPageRows: a.scrollPageRows,
 		Skeleton: func(c *ui.Context, header func(*ui.Context)) {
 			a.trackSkeleton(c, a.pageShimmer(c), true, header)
 		},
@@ -521,7 +527,8 @@ func (a *app) userDeps() pages.UserDeps {
 				a.playlistCardsSkeleton(c, s, a.columns(c, 168), 168, false)
 			})
 		},
-		ScrollPage: a.scrollPage,
+		ScrollPage:     a.scrollPage,
+		ScrollPageRows: a.scrollPageRows,
 		Badge: func(c *ui.Context) {
 			if d := a.users[id]; d != nil {
 				a.membershipBadge(c, id, d)
@@ -639,11 +646,13 @@ func (a *app) recentDeps() pages.RecentDeps {
 	}
 }
 
-func (a *app) searchPage(c *ui.Context)               { pages.SearchPage(c, a.searchDeps()) }
-func (a *app) userPage(c *ui.Context)                 { pages.UserPage(c, a.userDeps(), a.route.ID) }
-func (a *app) userRow(c *ui.Context, u *qqmusic.User) { pages.UserRow(c, a.userDeps(), u) }
-func (a *app) purchasedPage(c *ui.Context)            { pages.PurchasedPage(c, a.purchasedDeps()) }
-func (a *app) recentPage(c *ui.Context)               { pages.RecentPage(c, a.recentDeps()) }
+func (a *app) searchPage(c *ui.Context) { pages.SearchPage(c, a.searchDeps()) }
+func (a *app) userPage(c *ui.Context)   { pages.UserPage(c, a.userDeps(), a.route.ID) }
+func (a *app) userRow(c *ui.Context, u *qqmusic.User, allowHover bool, glide *hoverGlideTarget) {
+	pages.UserRow(c, a.userDeps(), u, allowHover, glide)
+}
+func (a *app) purchasedPage(c *ui.Context) { pages.PurchasedPage(c, a.purchasedDeps()) }
+func (a *app) recentPage(c *ui.Context)    { pages.RecentPage(c, a.recentDeps()) }
 func (a *app) artistCard(c *ui.Context, ar *qqmusic.ArtistProfile) {
 	pages.ArtistCard(c, a.pagesDeps(), ar)
 }
@@ -772,9 +781,11 @@ func (a *app) homeDeps() pages.HomeDeps {
 				Margin(0, 0, 18, 0).OnClick(a.loadSongShelves)
 		},
 		HomeSkeleton: func(c *ui.Context) { a.homeSkeleton(c, a.pageShimmer(c)) },
-		DailyCard:    func(c *ui.Context, now time.Time) { a.dailyCard(c, now) },
-		SongShelves: func(c *ui.Context, key string, from, to int) {
-			a.songShelfSection(c.Key(key), from, to)
+		DailyCard: func(c *ui.Context, now time.Time, allowHover bool) {
+			pages.DailyCard(c, a.dailyDeps(), now, allowHover)
+		},
+		SongShelves: func(c *ui.Context, key string, from, to int, allowHover bool) {
+			pages.SongShelfSection(c, a.shelfDeps(), from, to, allowHover)
 		},
 		SquareEntry: a.squareEntry,
 	}

@@ -4,15 +4,18 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/shader"
 
 	"lilt/internal/core/navigation"
 	"lilt/internal/media/art"
 	"lilt/internal/media/player"
 	"lilt/internal/media/qqmusic"
 	"lilt/internal/ui/base/appui"
+	"lilt/internal/ui/base/hoverfx"
 	"lilt/internal/ui/base/theme"
 	"lilt/internal/ui/base/transport"
 )
@@ -72,6 +75,10 @@ type DailyDeps struct {
 	SignedIn bool
 	Sidebar  float32
 
+	// Backdrop caches the card's rendered aura shader, so idle frames cost
+	// only a bitmap blit.
+	Backdrop *DailyBackdropCache
+
 	SongItems   func(*qqmusic.Track, int64) func(*ui.Menu)
 	ArtistLinks func(*ui.Context, *qqmusic.Track, ui.Color, ui.Color) ui.Element
 	CoverFill   func(*ui.Context, string, int, float32)
@@ -87,13 +94,13 @@ type DailyDeps struct {
 	Tracks         func(*ui.Context, []qqmusic.Track, func(*ui.Context))
 }
 
-// DailyCard leads the home page: the day's songs, in the colors of their
-// first cover, the day's date set huge and faint behind them. The first
-// cover is a sleeve with its record peeking out, the next two behind it;
-// on wide pages the first picks are listed between. Under the pointer the
-// covers fan and the record slides out, turning; while the day's songs
+// DailyCard leads the home page: the day's songs, glowing in a multi-cover
+// mesh aura glass backdrop with the day's date set faint behind them. The
+// first cover is a sleeve with its record peeking out, the next two behind
+// it; on wide pages the first picks are listed between. Under the pointer
+// the covers fan and the record slides out, turning; while the day's songs
 // play it turns on, and grooves ripple out from it across the card.
-func DailyCard(c *ui.Context, d DailyDeps, now time.Time) {
+func DailyCard(c *ui.Context, d DailyDeps, now time.Time, allowHover bool) {
 	songs := d.Daily
 	if len(songs) == 0 {
 		return
@@ -101,18 +108,42 @@ func DailyCard(c *ui.Context, d DailyDeps, now time.Time) {
 	w, _ := c.Size()
 	inner := w - d.Sidebar - 2*Pad
 	still := c.Preferences().ReduceMotion
-	cover := d.Art.Get(qqmusic.Sized(songs[0].Album.PicURL, 600), art.Backdrop)
+
+	art0 := d.Art.Get(qqmusic.Sized(songs[0].Album.PicURL, 600), art.Backdrop)
+	var art1, art2 *art.Artwork
+	if len(songs) > 1 {
+		art1 = d.Art.Get(qqmusic.Sized(songs[1].Album.PicURL, 240), art.Tint)
+	}
+	if len(songs) > 2 {
+		art2 = d.Art.Get(qqmusic.Sized(songs[2].Album.PicURL, 240), art.Tint)
+	}
+
 	card := ui.ButtonBase(c.Key("daily")).Height(DailyHeight).Radius(DailyRadius).FocusRing(false).Label("每日推荐").TextColor(theme.Paper)
-	hovered := card.Hovered()
+	hovered := allowHover && card.Hovered()
 	ours, playing := dailyPlaying(d)
 
-	// The cover's colors, eased in as it loads.
-	deep, rich, glow := dailyColors(cover)
-	fade := ui.Animation{Duration: 600 * time.Millisecond}
-	deep, rich, glow = card.AnimateColor("deep", deep, fade), card.AnimateColor("rich", rich, fade), card.AnimateColor("glow", glow, fade)
-	card.Background(deep)
+	base, c0, c1, c2 := dailyAuraColors(art0, art1, art2)
+	fade := ui.Animation{Duration: 500 * time.Millisecond}
+	base = card.AnimateColor("base", base, fade)
+	c0 = card.AnimateColor("c0", c0, fade)
+	c1 = card.AnimateColor("c1", c1, fade)
+	c2 = card.AnimateColor("c2", c2, fade)
+	card.Background(base)
+
 	lift := card.AnimateTo("lift", boolFloat(hovered), ui.Snappy)
 	card.Shadow(0, 14+8*lift, 34+12*lift, -14, d.Palette.CardShade)
+
+	litTarget := float32(0)
+	switch {
+	case playing:
+		litTarget = 1
+	case ours:
+		litTarget = 0.55
+	case hovered:
+		litTarget = 0.35
+	}
+	lit := card.AnimateTo("lit", litTarget, ui.Animation{Duration: 420 * time.Millisecond})
+
 	// A sheen sweeps across once as the pointer comes in.
 	sweep := float32(0)
 	if hovered && !still {
@@ -140,7 +171,11 @@ func DailyCard(c *ui.Context, d DailyDeps, now time.Time) {
 		turn = 0.12
 	}
 	showStack, showPicks, showDay := inner >= 620, inner >= 1040, inner >= 900
-	backdrop := backdropBitmap(cover)
+	blurred := backdropBitmap(art0)
+	backdrop := d.Backdrop
+	if backdrop == nil {
+		backdrop = &DailyBackdropCache{}
+	}
 
 	card.Children(func() {
 		ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).PassThrough().Draw(func(p *ui.Painter, r ui.Rect) {
@@ -152,19 +187,13 @@ func DailyCard(c *ui.Context, d DailyDeps, now time.Time) {
 			if showStack {
 				cx = r.X + r.W - DailyPadX - StackWidth + SleeveLeft + SleeveSize/2 + recordOut(out)
 			}
-			drawDailyBackdrop(p, r, backdrop, deep, rich, glow, cx, d.Spin.angleNow(), sweep)
-			// The day, set huge and faint after the words, cut off by the
-			// foot, where the covers leave it room.
-			if showDay {
-				day := ui.Span{Text: fmt.Sprint(now.Day()), Size: 240, Weight: 800, LetterSpacing: -12, Features: "tnum", Color: theme.Paper.Alpha(0.055)}
-				p.Clip(r, DailyRadius, func() { p.RichText(r.X+DailyPadX+300, r.Y+r.H*0.22, 0, day) })
-			}
+			backdrop.Draw(p, r, now, still, playing, hovered, blurred, base, c0, c1, c2, cx, d.Spin.angleNow(), lit, sweep, showDay)
 		})
 		ui.Row(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Padding(0, DailyPadX).Gap(28).AlignItems(ui.Center).Children(func() {
 			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(6).Children(func() {
-				ui.Textf(c, "%d月%d日 %s · %s", now.Month(), now.Day(), Weekday(now), dailyNote(d)).FontSize(12).FontWeight(600).LetterSpacing(0.3).TextColor(theme.Paper.Alpha(0.66)).MaxLines(1)
+				ui.Textf(c, "%d月%d日 %s · %s", now.Month(), now.Day(), Weekday(now), dailyNote(d)).FontSize(12).FontWeight(600).LetterSpacing(0.3).TextColor(theme.Paper.Alpha(0.68)).MaxLines(1)
 				ui.Text(c, "每日推荐").FontSize(32).FontWeight(800).LetterSpacing(-0.8).LineHeight(1.15)
-				ui.Text(c, dailyArtists(songs)).FontSize(13).TextColor(theme.Paper.Alpha(0.8)).MaxLines(1)
+				ui.Text(c, dailyArtists(songs)).FontSize(13).TextColor(theme.Paper.Alpha(0.82)).MaxLines(1)
 				ui.Row(c).Gap(10).Margin(12, 0, 0, 0).Children(func() {
 					DailyPlayButton(c.Key("play"), d, songs, ours, playing)
 					if !d.SignedIn && appui.PillButton(c.Key("login"), appui.IconUser, "登录", theme.Paper.Alpha(0.16), theme.Paper).Clicked() {
@@ -173,7 +202,7 @@ func DailyCard(c *ui.Context, d DailyDeps, now time.Time) {
 				})
 			})
 			if showPicks {
-				DailyPicks(c, d, songs)
+				DailyPicks(c, d, songs, allowHover)
 			}
 			if showStack {
 				DailyStack(c, d, songs, hovered && !still, out)
@@ -199,66 +228,245 @@ func dailyPlaying(d DailyDeps) (ours, playing bool) {
 	return true, d.Player.Playing()
 }
 
-// dailyColors returns the card's colors for the day's first cover: a deep
-// and a rich shade of its hue, a little turned, and a bright one to glow,
-// at depths that white reads over whatever the cover. A gray cover, or one
-// still loading, takes NetEase's red.
-func dailyColors(a *art.Artwork) (deep, rich, glow ui.Color) {
-	h, s := 356.0, 0.74
+// dailyTintHSV extracts a vivid hue and saturation from artwork a, falling
+// back when the cover is missing, failed, or near-neutral.
+func dailyTintHSV(a *art.Artwork, fallbackH, fallbackS float64) (h, s float64) {
 	if a != nil && !a.Failed {
 		th, ts, _ := theme.HSV(float64(a.Tint.R)/255, float64(a.Tint.G)/255, float64(a.Tint.B)/255)
 		if ts > 0.15 {
-			h, s = th, min(max(ts*1.2, 0.5), 0.78)
+			return th, ts
 		}
 	}
-	return theme.HSVColor(h, s, 0.24), theme.HSVColor(math.Mod(h+16, 360), s*0.9, 0.5), theme.HSVColor(math.Mod(h+32, 360), s*0.55, 1)
+	return fallbackH, fallbackS
 }
 
-// drawDailyBackdrop paints the daily card in r: a gradient of the cover's
-// colors, the cover itself blurred faintly through it, a glow where the
-// record turns at cx, and grooves rippling out from it, which travel as
-// the record turns to angle; and, as sweep goes from 0 to 1, a sheen
-// crossing it.
-func drawDailyBackdrop(p *ui.Painter, r ui.Rect, blurred *ui.Bitmap, deep, rich, glow ui.Color, cx, angle, sweep float32) {
+func clampF(v, lo, hi float64) float64 {
+	return min(hi, max(lo, v))
+}
+
+// dailyAuraColors derives the card's base and three accent colors from up to
+// three recommended covers, falling back to a deep green when they carry no
+// hue of their own.
+func dailyAuraColors(art0, art1, art2 *art.Artwork) (base, c0, c1, c2 ui.Color) {
+	const defaultH, defaultS = 152.0, 0.58
+	h0, s0 := dailyTintHSV(art0, defaultH, defaultS)
+	h1, s1 := dailyTintHSV(art1, math.Mod(h0+38, 360), s0*0.86)
+	h2, s2 := dailyTintHSV(art2, math.Mod(h0+332, 360), s0*0.76)
+
+	base = theme.HSVColor(h0, clampF(s0*0.76, 0.34, 0.58), 0.17)
+	c0 = theme.HSVColor(h0, clampF(s0*1.20, 0.56, 0.84), 0.68)
+	c1 = theme.HSVColor(h1, clampF(s1*1.12, 0.50, 0.78), 0.62)
+	c2 = theme.HSVColor(h2, clampF(s2*0.95, 0.42, 0.72), 0.76)
+	return base, c0, c1, c2
+}
+
+// The difference of two interleaved gradient noise samples gives triangular
+// dither centered on zero, with a peak of one 8-bit code value in either
+// direction.
+const backdropDither = `
+func dither(pixel vec2) float {
+	a := fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715))))
+	b := fract(52.9829189 * fract(dot(pixel + vec2(17, 31), vec2(-0.00583715, 0.06711056))))
+	return a - b
+}
+`
+
+const backdropGrain = `
+func grain(pixel vec2) float {
+	p := fract(pixel.xyx * vec3(0.1031, 0.1030, 0.0973))
+	p += dot(p, p.yzx + vec3(33.33))
+	return fract((p.x + p.y) * p.z) * 2.0 - 1.0
+}
+`
+
+const dailyAuraSource = `package main
+
+var Time float
+var Sweep float
+var Lit float
+var RecordX float
+var Base vec4
+var C0 vec4
+var C1 vec4
+var C2 vec4
+` + backdropDither + backdropGrain + `
+
+func coverSample(uv vec2, dstSize vec2, srcSize vec2) vec3 {
+	scale := max(dstSize.x/srcSize.x, dstSize.y/srcSize.y) * 1.08
+	p := (uv - vec2(0.5)) * dstSize / scale + srcSize * 0.5
+	return image0Sample(clamp(p, vec2(0.5), srcSize - vec2(0.5))).rgb
+}
+
+func blob(uv vec2, center vec2, radius vec2) float {
+	d := (uv - center) / radius
+	return exp(-dot(d, d))
+}
+
+func Fragment(dst vec4, pos vec2) vec4 {
+	size := rectSize()
+	uv := pos / size
+	t := Time
+
+	c := mix(Base.rgb, C0.rgb*0.42, 0.45*smoothstep(0.1, 0.9, uv.x))
+	imgSize := image0Size()
+	if imgSize.x > 0 {
+		warp := 0.035 * vec2(sin(3.2*uv.y + 0.25*t), cos(2.8*uv.x - 0.21*t))
+		cover := coverSample(uv + warp, size, imgSize)
+		luma := dot(cover, vec3(0.2126, 0.7152, 0.0722))
+		tone := 0.36 * luma * (1.4 - 0.4*luma)
+		c = Base.rgb + vec3(tone) + 0.48*(cover - vec3(luma))
+	}
+
+	b0 := C0.rgb * (0.62 + 0.18*Lit) * blob(uv, vec2(RecordX + 0.04*sin(0.32*t), 0.50 + 0.08*cos(0.27*t)), vec2(0.34, 0.58))
+	b1 := C1.rgb * (0.50 + 0.12*Lit) * blob(uv, vec2(0.45 + 0.08*cos(0.23*t+1.3), 0.22 + 0.06*sin(0.31*t+0.7)), vec2(0.36, 0.48))
+	b2 := C2.rgb * (0.44 + 0.14*Lit) * blob(uv, vec2(RecordX - 0.12 + 0.06*sin(0.28*t+2.6), 0.84 + 0.05*cos(0.24*t+1.9)), vec2(0.30, 0.44))
+	one := vec3(1)
+	c = one - (one-c)*(one-b0)*(one-b1)*(one-b2)
+
+	// Keep the left text zone serene without a flat dark block.
+	leftTint := Base.rgb*0.88 + C0.rgb*0.12
+	c = mix(c, leftTint, 0.44*smoothstep(0.46, 0.0, uv.x))
+
+	// Subtle curved top glass highlight.
+	rim := smoothstep(0.16, 0.0, uv.y) * (0.045 + 0.04*smoothstep(0.2, 0.85, uv.x))
+	c += vec3(rim)
+
+	if Sweep > 0.0 && Sweep < 1.0 {
+		at := -0.25 + 1.5*Sweep
+		band := exp(-((uv.x + 0.25*uv.y - at) / 0.11) * ((uv.x + 0.25*uv.y - at) / 0.11))
+		c += vec3(0.11 * (1.0 - 0.4*Sweep) * band)
+	}
+
+	pixel := floor(dst.xy)
+	n := dither(pixel) + 1.6*grain(pixel)
+	return vec4(clamp(c + vec3(n / 255.0), vec3(0), vec3(1)), 1.0)
+}
+`
+
+var dailyAuraShader = sync.OnceValue(func() *shader.Shader { return shader.MustCompile(dailyAuraSource) })
+
+// dailyBackdropFrame is how often the aura is painted while it moves.
+const dailyBackdropFrame = time.Second / 30
+
+type dailyBackdropKey struct {
+	w, h   int
+	art    *ui.Bitmap
+	base   ui.Color
+	c0     ui.Color
+	c1     ui.Color
+	c2     ui.Color
+	cxPx   int
+	litQ   int
+	sweepQ int
+	driftQ int
+}
+
+// DailyBackdropCache caches the daily card's rendered shader canvas so idle
+// frames cost only a cached bitmap blit.
+type DailyBackdropCache struct {
+	canvas *ui.Canvas
+	key    dailyBackdropKey
+	drift  float64
+	speed  float64
+	last   time.Time
+	at     time.Time
+}
+
+func (bd *DailyBackdropCache) stepDrift(now time.Time, active bool) bool {
+	dt := now.Sub(bd.last).Seconds()
+	if bd.last.IsZero() || dt > 0.2 {
+		dt = 1.0 / 30
+	}
+	bd.last = now
+	to := 0.0
+	if active {
+		to = 1
+	}
+	bd.speed += (to - bd.speed) * min(1, 2.5*dt)
+	if math.Abs(to-bd.speed) < 0.005 {
+		bd.speed = to
+	}
+	bd.drift += bd.speed * dt
+	return bd.speed > 0
+}
+
+// Draw paints the aura glass shader canvas and vinyl ripples inside r,
+// requesting animation frames only while motion is active.
+func (bd *DailyBackdropCache) Draw(p *ui.Painter, r ui.Rect, now time.Time, still, playing, hovered bool, blurred *ui.Bitmap, base, c0, c1, c2 ui.Color, cx, angle, lit, sweep float32, showDay bool) {
+	if r.W <= 0 || r.H <= 0 {
+		return
+	}
+	scale := p.Scale()
+	cw := max(1, int(math.Ceil(float64(r.W*scale))))
+	ch := max(1, int(math.Ceil(float64(r.H*scale))))
+
+	moving := false
+	animate := p.Accelerated() && !still && (playing || hovered)
+	if !p.Accelerated() || still {
+		bd.speed, bd.last = 0, time.Time{}
+	} else {
+		moving = bd.stepDrift(p.Now(), animate)
+	}
+
+	recordX := clamp01((cx - r.X) / r.W)
+	key := dailyBackdropKey{
+		w: cw, h: ch, art: blurred,
+		base: base, c0: c0, c1: c1, c2: c2,
+		cxPx:   int(math.Round(float64((cx - r.X) * scale))),
+		litQ:   int(math.Round(float64(lit * 100))),
+		sweepQ: int(math.Round(float64(sweep * 200))),
+		driftQ: int(math.Round(bd.drift * 30)),
+	}
+	if bd.canvas != nil {
+		if w, h := bd.canvas.Size(); w != cw || h != ch {
+			bd.canvas = nil
+		}
+	}
+	pNow := p.Now()
+	due := !moving || bd.at.IsZero() || pNow.Sub(bd.at) >= dailyBackdropFrame-2*time.Millisecond
+	if bd.canvas == nil || (bd.key != key && due) {
+		if bd.canvas == nil {
+			bd.canvas = ui.NewCanvas(cw, ch)
+		}
+		bd.key, bd.at = key, pNow
+		bd.canvas.Draw(p, func(cp *ui.Painter) {
+			box := ui.Rect{W: float32(cw), H: float32(ch)}
+			dailyAuraShader().Draw(cp, box, shader.Options{
+				Uniforms: map[string]any{
+					"Time": float32(bd.drift), "Sweep": sweep, "Lit": lit, "RecordX": recordX,
+					"Base": base, "C0": c0, "C1": c1, "C2": c2,
+				},
+				Images: [4]*ui.Bitmap{blurred},
+			})
+		})
+	}
+
 	cy := r.Y + r.H/2
 	p.Clip(r, DailyRadius, func() {
-		p.FillGradient(r, ui.LinearGradient{Angle: 100, Oklab: true, Stops: []ui.GradientStop{
-			{Color: deep, At: 0.1}, {Color: rich, At: 0.85}, {Color: rich.Mix(deep, 0.3), At: 1},
-		}}, 0)
-		if blurred != nil {
-			p.ImageRegion(blurred, ui.Rect{W: 48, H: 48}, coverRect(r, 48, 48), ui.ImageOptions{Tint: theme.Paper.Alpha(0.28)})
-		}
-		// Deeper behind the words, at the left.
-		p.FillGradient(r, ui.LinearGradient{Angle: 90, Stops: []ui.GradientStop{
-			{Color: deep.Alpha(0.85), At: 0}, {Color: deep.Alpha(0), At: 0.6},
-		}}, 0)
-		// The glow behind the record, and light from above.
-		p.Shadow(ui.Rect{X: cx - 60, Y: cy - 60, W: 120, H: 120}, 60, 0, 0, 140, 30, glow.Alpha(0.32))
-		p.Shadow(ui.Rect{X: r.X + r.W*0.3, Y: r.Y - 80, W: r.W * 0.4, H: 40}, 20, 0, 0, 120, 0, theme.Paper.Alpha(0.08))
-		// Grooves rippling out, fainter as they go, travelling a groove a
-		// turn by whole pixels of the screen, which the rings are drawn at.
-		const gap = 18
-		off := float32(math.Round(float64(angle/360*gap*p.Scale()))) / p.Scale()
-		for rr := float32(RecordSize/2+6) + off; rr < r.W; rr += gap {
-			a := 0.05 * (1 - (rr-RecordSize/2)/(r.H*1.6))
-			if a <= 0.004 {
-				break
-			}
-			// Faded in as each leaves the record.
-			a *= min(1, (rr-RecordSize/2-6)/gap)
-			p.Stroke(ui.Rect{X: cx - rr, Y: cy - rr, W: 2 * rr, H: 2 * rr}, theme.Paper.Alpha(a), rr, 1)
-		}
-		if sweep > 0 && sweep < 1 {
-			at := -0.25 + 1.5*sweep
-			p.FillGradient(r, ui.LinearGradient{Angle: 110, Stops: []ui.GradientStop{
-				{Color: theme.Paper.Alpha(0), At: clamp01(at - 0.12)},
-				{Color: theme.Paper.Alpha(0.13 * (1 - sweep*0.5)), At: clamp01(at)},
-				{Color: theme.Paper.Alpha(0), At: clamp01(at + 0.12)},
-			}}, 0)
+		p.Image(bd.canvas.Bitmap(), r, ui.FillBox)
+		drawDailyRipples(p, r, cx, cy, angle, c2.Mix(theme.Paper, 0.55), 0.045)
+		if showDay {
+			day := ui.Span{Text: fmt.Sprint(now.Day()), Size: 224, Weight: 800, LetterSpacing: -12, Features: "tnum", Color: theme.Paper.Alpha(0.048)}
+			p.RichText(r.X+DailyPadX+292, r.Y+r.H*0.23, 0, day)
 		}
 	})
-	// A hairline of light around its edge, as on glass.
-	p.Stroke(r, theme.Paper.Alpha(0.1), DailyRadius, 1)
+	p.Stroke(r, theme.Paper.Alpha(0.13), DailyRadius, 1)
+	if moving {
+		p.After(dailyBackdropFrame)
+	}
+}
+
+func drawDailyRipples(p *ui.Painter, r ui.Rect, cx, cy, angle float32, tint ui.Color, baseAlpha float32) {
+	const gap = 18
+	off := float32(math.Round(float64(angle/360*gap*p.Scale()))) / p.Scale()
+	for rr := float32(RecordSize/2+6) + off; rr < r.W; rr += gap {
+		a := baseAlpha * (1 - (rr-RecordSize/2)/(r.H*1.6))
+		if a <= 0.004 {
+			break
+		}
+		a *= min(1, (rr-RecordSize/2-6)/gap)
+		p.Stroke(ui.Rect{X: cx - rr, Y: cy - rr, W: 2 * rr, H: 2 * rr}, tint.Alpha(a), rr, 1)
+	}
 }
 
 // dailyArtists names the first few singers of songs, and how many songs.
@@ -344,30 +552,40 @@ func DailyPlayButton(c *ui.Context, d DailyDeps, songs []qqmusic.Track, ours, pl
 
 // DailyPicks lists the day's first songs. The current song pauses or
 // resumes; another starts the day's queue from that song.
-func DailyPicks(c *ui.Context, d DailyDeps, songs []qqmusic.Track) {
+func DailyPicks(c *ui.Context, d DailyDeps, songs []qqmusic.Track, allowHover bool) {
 	cur := d.Player.Current()
-	ui.Column(c.Key("picks")).Width(236).Shrink(0).Gap(2).Children(func() {
+	p := theme.Palette{Dark: true, Hover: theme.Paper.Alpha(0.08), Press: theme.Paper.Alpha(0.12)}
+	picks := ui.Column(c.Key("picks")).Width(236).Shrink(0).Gap(2)
+	glide := hoverfx.Glide(c, picks, hoverfx.HoverTint(p), 12, hoverfx.ListGlideDuration, 0, 0)
+	picks.Children(func() {
 		for i := range min(3, len(songs)) {
 			tr := &songs[i]
 			row := ui.ButtonBase(c.Key(tr.ID)).Row().Gap(12).Padding(7, 12).Radius(14).AlignItems(ui.Center).FocusRing(false).Label(tr.Name).
 				ContextMenu(d.SongItems(tr, 0))
-			bg := theme.Paper.Alpha(0)
-			if row.Hovered() {
-				bg = theme.Paper.Alpha(0.1)
-			}
-			row.Background(row.AnimateColor("bg", bg, ui.Animation{Duration: 120 * time.Millisecond}))
 			current := cur != nil && cur.ID == tr.ID
+			hovered := allowHover && row.Hovered()
+			glide.Background(row, p, current, hovered)
+			revealed := hoverfx.RowReveal(c, row, hovered)
 			row.Children(func() {
-				ui.Box(c).Width(18).Center().Children(func() {
+				slot := ui.Box(c).Size(18, 18).Center()
+				playAlpha := slot.AnimateTo("play-icon", hoverfx.BoolFloat(!current && revealed && tr.Playable()), ui.Animation{Duration: hoverfx.RowFadeDuration})
+				slot.Children(func() {
 					if current {
 						d.BarsFn(c, theme.Paper)
-					} else {
-						ui.Textf(c, "%02d", i+1).FontSize(12).FontWeight(700).FontFeatures("tnum").TextColor(theme.Paper.Alpha(0.45))
+						return
+					}
+					if 1-playAlpha > 0.01 {
+						ui.Textf(c, "%02d", i+1).FontSize(12).FontWeight(700).FontFeatures("tnum").TextColor(theme.Paper.Alpha(0.46)).Opacity(1 - playAlpha)
+					}
+					if playAlpha > 0.01 {
+						ui.Box(c).Absolute().Fill().Center().Opacity(playAlpha).PassThrough().Children(func() {
+							ui.Icon(c, appui.IconPlay).Size(13, 13).TextColor(theme.Paper)
+						})
 					}
 				})
 				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(1).Children(func() {
 					ui.Text(c, tr.Name).FontSize(13).FontWeight(600).MaxLines(1)
-					d.ArtistLinks(c, tr, theme.Paper.Alpha(0.6), theme.Paper).FontSize(11.5).MaxLines(1)
+					d.ArtistLinks(c, tr, theme.Paper.Alpha(0.64), theme.Paper).FontSize(11.5).MaxLines(1)
 				})
 			})
 			if row.Clicked() {
@@ -560,12 +778,6 @@ func backdropBitmap(a *art.Artwork) *ui.Bitmap {
 		return nil
 	}
 	return a.Backdrop
-}
-
-// coverRect returns where an image of w×h goes to cover r, centered.
-func coverRect(r ui.Rect, w, h float32) ui.Rect {
-	s := max(r.W/w, r.H/h)
-	return ui.Rect{X: r.X + (r.W-w*s)/2, Y: r.Y + (r.H-h*s)/2, W: w * s, H: h * s}
 }
 
 func clamp01(v float32) float32 { return min(1, max(0, v)) }

@@ -86,9 +86,9 @@ func (a *app) view(c *ui.Context) {
 			side.Children(func() { a.sidebar(c) })
 			// Keyed, so that a popover of the sidebar opening or closing
 			// keeps what the page and its bars hold, their edges' fades.
-			// The page and the sidebar are told apart by their tint alone,
-			// as Cloudy's are: no rule runs between them.
-			ui.Box(c.Key("main")).Grow(1).Background(p.Bg).Children(func() {
+			// A hairline of the sidebar's material parts it from the page,
+			// quiet on solid surfaces, softer under Mica and Acrylic.
+			ui.Box(c.Key("main")).Grow(1).Background(p.Bg).BorderWidth(0, 0, 0, 1).BorderColor(a.sidebarColors(c).divider).Children(func() {
 				a.content(c)
 				// The bars float over the page, which scrolls under them:
 				// positioned, they paint over it.
@@ -233,40 +233,46 @@ func (a *app) sidebar(c *ui.Context) {
 	}
 	// Where nothing in it takes the press, the sidebar moves the window, as
 	// the title bar it reaches up into would.
-	ui.Column(c).Fill().Padding(top, 14, 14, 14).Gap(4).DragWindow().Children(func() {
+	side := ui.Column(c).Fill().Padding(top, 14, 14, 14).Gap(4).DragWindow()
+	glide := hoverGlide(c, side, a.sidebarColors(c).hoverFill, 8, 220*time.Millisecond, 0, 0)
+	side.Children(func() {
 		a.searchField(c)
 
-		ui.Scroll(c.Key("nav")).TrackScroll(&a.navScroll).Grow(1).Margin(0, -6).Padding(0, 6).Gap(4).Children(func() {
-			a.navItem(c, iconHome, "首页", route{Page: pageHome})
-			a.navItem(c, iconDaily, "每日推荐", route{Page: pageDaily})
-			a.navItem(c, iconRadio, "电台", route{Page: pageFM})
-			a.navItem(c, iconCharts, "排行榜", route{Page: pageCharts})
-			a.navItem(c, iconPurchased, "已购音乐", route{Page: pagePurchased, Tab: purchasedAlbums})
-			a.navItem(c, iconRecent, "最近播放", route{Page: pageRecent})
-			if a.searched.Query != "" {
-				a.navItem(c, iconSearch, "搜索结果", a.searched)
-			}
-			a.myPlaylists(c, "我的歌单", a.mine, true, &a.mineCollapsed)
-			a.myPlaylists(c, "收藏的歌单", a.saved, false, &a.savedCollapsed)
+		nav := ui.Scroll(c.Key("nav")).TrackScroll(&a.navScroll).Grow(1).Margin(0, -6).Padding(0, 6).Gap(4)
+		allowHover := scrollHoverAllowed(c, nav, a.navScroll.Y)
+		nav.Children(func() {
+			a.navItem(c, iconHome, "首页", route{Page: pageHome}, allowHover, glide)
+			a.navItem(c, iconDaily, "每日推荐", route{Page: pageDaily}, allowHover, glide)
+			a.navItem(c, iconRadio, "电台", route{Page: pageFM}, allowHover, glide)
+			a.navItem(c, iconCharts, "排行榜", route{Page: pageCharts}, allowHover, glide)
+			a.navItem(c, iconPurchased, "已购音乐", route{Page: pagePurchased, Tab: purchasedAlbums}, allowHover, glide)
+			a.navItem(c, iconRecent, "最近播放", route{Page: pageRecent}, allowHover, glide)
+			a.myPlaylists(c, "我的歌单", a.mine, true, &a.mineCollapsed, allowHover, glide)
+			a.myPlaylists(c, "收藏的歌单", a.saved, false, &a.savedCollapsed, allowHover, glide)
 		})
+		if glide.Active() || glide.Anchor() {
+			glide.SetClip(nav.LayoutBounds())
+		}
 
-		a.navItem(c, iconSettings, "设置", route{Page: pageSettings})
-		a.accountRow(c)
+		a.sidebarUpdateButton(c)
+		a.navItem(c, iconSettings, "设置", route{Page: pageSettings}, true, glide)
+		a.accountRow(c, glide)
 	})
 }
 
-func (a *app) navItem(c *ui.Context, icon *ui.SVG, label string, r route) {
+func (a *app) navItem(c *ui.Context, icon *ui.SVG, label string, r route, allowHover bool, glide *hoverGlideTarget) {
 	p := a.pal
 	selected := a.route.Page == r.Page && !a.nowPlaying
-	b := ui.ButtonBase(c.Key(label)).Height(34).PaddingX(9).Gap(10).Radius(8).AlignItems(ui.Center).Justify(ui.Start).FocusRing(false)
-	a.styleSidebarItem(c, b, selected)
-	color := p.Text
+	b := ui.ButtonBase(c.Key(label)).Height(34).PaddingX(9).Gap(10).Radius(8).AlignItems(ui.Center).Justify(ui.Start).FocusRing(false).Label(label)
+	glide.Row(b, selected, allowHover && b.Hovered())
+	fg := a.styleSidebarItem(c, b, selected, allowHover)
+	color := fg
 	if selected {
 		color = p.Accent
 	}
 	b.Children(func() {
 		ui.Icon(c, icon).Size(17, 17).TextColor(color)
-		ui.Text(c, label).FontSize(13.5).FontWeight(500).TextColor(p.Text)
+		ui.Text(c, label).FontSize(13.5).FontWeight(500).TextColor(fg)
 	})
 	if b.Clicked() {
 		if r.Page == pageSettings {
@@ -277,39 +283,114 @@ func (a *app) navItem(c *ui.Context, icon *ui.SVG, label string, r route) {
 	}
 }
 
-// styleSidebarItem gives navigation and playlists the same selection cue:
-// the row a press darkens, as Cloudy's sidebar marks the page open.
-func (a *app) styleSidebarItem(c *ui.Context, b ui.Element, selected bool) {
+// styleSidebarItem gives navigation and playlists the same selection cue,
+// distinct from hover across solid, Mica and Acrylic surfaces. The glide
+// capsule shows the hover, so the row itself paints only its selection.
+func (a *app) styleSidebarItem(c *ui.Context, b ui.Element, selected, allowHover bool) ui.Color {
 	p := a.pal
-	solid := a.settings.SidebarVibrancy() == mygo.VibrancyNone
 	bg := ui.Transparent
-	switch {
-	case selected && solid:
-		bg = neutral(p.Dark, 5)
-	case selected:
-		bg = p.Press
-	case b.Hovered():
-		if solid {
-			bg = neutral(p.Dark, 4)
-		} else {
-			bg = p.Hover
-		}
+	if selected {
+		bg = a.sidebarColors(c).selectedBg
 	}
-	b.Selected(selected).
-		Background(b.AnimateColor("bg", bg, ui.Animation{Duration: 120 * time.Millisecond}))
+	b.Selected(selected).Background(b.AnimateColor("bg", bg, ui.Animation{Duration: 120 * time.Millisecond}))
+	if selected {
+		return p.Text
+	}
+	return sidebarForeground(b, p, p.Muted.Mix(p.Text, 0.22), allowHover)
 }
 
-// sidebarSurface lets the desktop's material show through quiet neutral
-// controls. Other window materials keep their existing surfaces.
-func (a *app) sidebarSurface(c *ui.Context, fallback ui.Color, opacity float32) ui.Color {
-	if !a.acrylicSidebar(c) {
-		return fallback
+type sidebarPalette struct {
+	hoverFill     ui.Color
+	selectedBg    ui.Color
+	accountOpenBg ui.Color
+	searchBg      ui.Color
+	searchHoverBg ui.Color
+	searchBorder  ui.Color
+	searchFocusBg ui.Color
+	divider       ui.Color
+}
+
+// sidebarColors returns material-aware neutral overlays for solid, Mica and
+// Acrylic sidebars in both light and dark appearances.
+func (a *app) sidebarColors(c *ui.Context) sidebarPalette {
+	dark := a.pal.Dark
+	vibrancy := a.settings.SidebarVibrancy()
+	solid := vibrancy == mygo.VibrancyNone || !c.Vibrancy()
+	acrylic := !solid && runtime.GOOS == "windows" && vibrancy == mygo.VibrancyAcrylic
+
+	if !dark {
+		switch {
+		case solid:
+			return sidebarPalette{
+				hoverFill:     ink.Alpha(0.05),
+				selectedBg:    ink.Alpha(0.095),
+				accountOpenBg: ink.Alpha(0.065),
+				searchBg:      paper.Alpha(0.82),
+				searchHoverBg: paper.Alpha(0.92),
+				searchBorder:  ink.Alpha(0.10),
+				searchFocusBg: paper,
+				divider:       ink.Alpha(0.08),
+			}
+		case acrylic:
+			return sidebarPalette{
+				hoverFill:     ink.Alpha(0.065),
+				selectedBg:    ink.Alpha(0.11),
+				accountOpenBg: ink.Alpha(0.075),
+				searchBg:      ink.Alpha(0.04),
+				searchHoverBg: ink.Alpha(0.065),
+				searchBorder:  ui.Transparent,
+				searchFocusBg: paper.Alpha(0.72),
+				divider:       ink.Alpha(0.07),
+			}
+		default: // Mica and macOS translucent sidebar
+			return sidebarPalette{
+				hoverFill:     ink.Alpha(0.055),
+				selectedBg:    ink.Alpha(0.10),
+				accountOpenBg: ink.Alpha(0.07),
+				searchBg:      paper.Alpha(0.74),
+				searchHoverBg: paper.Alpha(0.88),
+				searchBorder:  ink.Alpha(0.10),
+				searchFocusBg: paper,
+				divider:       ink.Alpha(0.07),
+			}
+		}
 	}
-	tint := ink
-	if a.pal.Dark {
-		tint = paper
+
+	switch {
+	case solid:
+		return sidebarPalette{
+			hoverFill:     paper.Alpha(0.065),
+			selectedBg:    paper.Alpha(0.115),
+			accountOpenBg: paper.Alpha(0.08),
+			searchBg:      paper.Alpha(0.06),
+			searchHoverBg: paper.Alpha(0.085),
+			searchBorder:  paper.Alpha(0.09),
+			searchFocusBg: neutral(true, 1),
+			divider:       paper.Alpha(0.08),
+		}
+	case acrylic:
+		return sidebarPalette{
+			hoverFill:     paper.Alpha(0.075),
+			selectedBg:    paper.Alpha(0.125),
+			accountOpenBg: paper.Alpha(0.09),
+			searchBg:      paper.Alpha(0.048),
+			searchHoverBg: paper.Alpha(0.075),
+			searchBorder:  ui.Transparent,
+			searchFocusBg: neutral(true, 1).Alpha(0.60),
+			divider:       paper.Alpha(0.075),
+		}
+	default: // Mica and macOS translucent sidebar
+		return sidebarPalette{
+			hoverFill:     paper.Alpha(0.07),
+			selectedBg:    paper.Alpha(0.12),
+			accountOpenBg: paper.Alpha(0.085),
+			searchBg:      paper.Alpha(0.065),
+			searchHoverBg: paper.Alpha(0.09),
+			searchBorder:  paper.Alpha(0.09),
+			searchFocusBg: neutral(true, 1).Alpha(0.72),
+			divider:       paper.Alpha(0.075),
+		}
 	}
-	return tint.Alpha(opacity)
 }
 
 func (a *app) acrylicSidebar(c *ui.Context) bool {

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"time"
 
 	"github.com/egoist/mygo"
 )
@@ -94,10 +95,10 @@ type Settings struct {
 	// HotComments shows a song's hot comments in its quiet parts, in
 	// place of the lyrics (quietComment): the listener turns it on.
 	HotComments bool `json:"hotComments"`
-	// Fog fills Now Playing's backdrop with fog of the cover's color,
-	// rising and swelling with the bass: an experiment the listener turns
-	// on.
+	// Fog is the old backdrop switch, kept for settings saved before the selector.
 	Fog bool `json:"fog"`
+	// BackdropStyle selects how Now Playing paints the cover behind it.
+	BackdropStyle string `json:"backdropStyle,omitempty"`
 	// AppIcon is where the app's icon shows on macOS (appIcons); elsewhere
 	// it is always in the notification area.
 	AppIcon string `json:"appIcon"`
@@ -114,7 +115,9 @@ type Settings struct {
 	// A pointer to an empty string means restore the platform's default.
 	PendingCacheDir *string `json:"pendingCacheDir,omitempty"`
 	// SearchHistory keeps submitted keywords, most recent first.
-	SearchHistory []string `json:"searchHistory,omitempty"`
+	SearchHistory    []string  `json:"searchHistory,omitempty"`
+	AutoCheckUpdates *bool     `json:"autoCheckUpdates,omitempty"`
+	LastUpdateCheck  time.Time `json:"lastUpdateCheck,omitempty"`
 
 	// LiquidGlass floats the player bar as a capsule of glass.
 	LiquidGlass bool `json:"liquidGlass"`
@@ -197,6 +200,31 @@ func (s *Settings) SetProgressEffect(effect string) {
 	s.Smoke = effect == ProgressSmoke
 }
 
+const (
+	BackdropFrosted = "frosted"
+	BackdropFlow    = "flow"
+	BackdropFog     = "fog"
+)
+
+// BackdropStyleMode returns the backdrop style chosen, Fog being the old
+// switch that only chose the fog.
+func (s Settings) BackdropStyleMode() string {
+	switch s.BackdropStyle {
+	case BackdropFrosted, BackdropFlow, BackdropFog:
+		return s.BackdropStyle
+	}
+	if s.Fog {
+		return BackdropFog
+	}
+	return BackdropFrosted
+}
+
+// SetBackdropStyle chooses how Now Playing paints the cover behind it.
+func (s *Settings) SetBackdropStyle(style string) {
+	s.BackdropStyle = style
+	s.Fog = style == BackdropFog
+}
+
 // Path returns where the settings are kept.
 func Path() (string, error) {
 	dir, err := mygo.App.Path(mygo.PathUserData)
@@ -204,6 +232,34 @@ func Path() (string, error) {
 		return "", err
 	}
 	return filepath.Join(dir, "settings.json"), nil
+}
+
+// AutoCheckUpdatesEnabled reports whether the app checks for updates on its
+// own; it does unless the listener turned that off.
+func (s Settings) AutoCheckUpdatesEnabled() bool {
+	return s.AutoCheckUpdates == nil || *s.AutoCheckUpdates
+}
+
+// readLegacyUpdateSettings takes the choices and the last check the update
+// plugin kept beside the settings, before the updater moved in.
+func (s *Settings) readLegacyUpdateSettings() {
+	if s.Path == "" || (s.AutoCheckUpdates != nil && !s.LastUpdateCheck.IsZero()) {
+		return
+	}
+	var legacy struct {
+		AutomaticChecks *bool     `json:"automaticChecks"`
+		LastCheck       time.Time `json:"lastCheck"`
+	}
+	data, err := os.ReadFile(filepath.Join(filepath.Dir(s.Path), "updater.json"))
+	if err != nil || json.Unmarshal(data, &legacy) != nil {
+		return
+	}
+	if s.AutoCheckUpdates == nil {
+		s.AutoCheckUpdates = legacy.AutomaticChecks
+	}
+	if s.LastUpdateCheck.IsZero() {
+		s.LastUpdateCheck = legacy.LastCheck
+	}
 }
 
 // Load reads the settings, or returns the defaults.
@@ -214,6 +270,7 @@ func Load() Settings {
 			json.Unmarshal(b, &s)
 		}
 		s.Path = path
+		s.readLegacyUpdateSettings()
 	}
 	return s
 }

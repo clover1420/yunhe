@@ -8,29 +8,136 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/shader"
 
+	"lilt/internal/core/settings"
 	"lilt/internal/media/art"
 	"lilt/internal/media/player"
 	baseTheme "lilt/internal/ui/base/theme"
 	"lilt/internal/ui/base/transport"
 )
 
-// The backdrop of Now Playing paints the cover's colors behind it, as
-// NetEase's own player does: a deep gradient of its main color, lighter at
-// the top, with the cover itself, blurred, faintly through it. It stays
-// still, so it is painted once a song, into a small canvas an eighth of the
-// window across, which shows scaled up as smooth as it is: what moves over
-// it then draws one image under it.
+// Now Playing paints the softened cover through a frosted glass treatment.
+// It caches the result at the window's pixel resolution. Dither and grain
+// are applied before the canvas rounds the colors to eight bits.
 //
-// The experimental fog (settings.Fog) makes it alive, as NetEase's mobile
-// player's is: fog of the cover's color, billowing as it rises slowly
-// through a deep shade of it, with specks of dust glinting in it, brighter
-// and thicker with the bass. A shader paints it into a canvas, half the
-// window across on the GPU, thirty times a second while the music plays;
-// the CPU paints it still. Paused, the fog glides to a stop, and the
-// canvas stays as it is.
+// The fog makes it alive, as NetEase's mobile player's is: fog of the
+// cover's color, billowing as it rises slowly through a deep shade of it,
+// with specks of dust glinting in it, brighter and thicker with the bass. A
+// shader paints it into a canvas, half the window across on the GPU, thirty
+// times a second while the music plays; the CPU paints it still. Paused, the
+// fog glides to a stop, and the canvas stays as it is.
+//
+// The flowing style carries overlapping lights of the cover's colors over
+// it, moving as the music plays and gliding to a stop as it pauses.
 //
 // Another song's backdrop fades in over the last one's, which stays as it
 // was, in a canvas of its own, until it is gone.
+
+// The difference of two interleaved gradient noise samples gives triangular
+// dither centered on zero, with a peak of one 8-bit code value in either direction.
+const backdropDither = `
+func dither(pixel vec2) float {
+	a := fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715))))
+	b := fract(52.9829189 * fract(dot(pixel + vec2(17, 31), vec2(-0.00583715, 0.06711056))))
+	return a - b
+}
+`
+
+const backdropGrain = `
+func grain(pixel vec2) float {
+	p := fract(pixel.xyx * vec3(0.1031, 0.1030, 0.0973))
+	p += dot(p, p.yzx + vec3(33.33))
+	return fract((p.x + p.y) * p.z) * 2.0 - 1.0
+}
+`
+
+const backdropSource = `package main
+
+var Top vec4
+var Foot vec4
+var Shade vec4
+var Cover vec4
+var Base vec3
+` + backdropDither + backdropGrain + `
+
+func Fragment(dst vec4, pos vec2) vec4 {
+	uv := pos / rectSize()
+	c := mix(Top.rgb, Foot.rgb, uv.y)
+	size := image0Size()
+	if size.x > 0 {
+		at := (pos - Cover.xy) / Cover.zw * size
+		body := image0Sample(at).rgb
+		// Let the outer cover colors come through even in a wide crop.
+		wide := image0Sample((uv * 0.9 + vec2(0.05)) * size).rgb
+		cover := clamp(mix(body, wide, 0.18), vec3(0), vec3(1))
+		luma := dot(cover, vec3(0.2126, 0.7152, 0.0722))
+		// Lift shadows with charcoal, compress highlights, and soften chroma.
+		tone := 0.44 * luma * (1.45 - 0.45*luma)
+		c = Base + vec3(tone) + 0.38*(cover - vec3(luma))
+	}
+	c = mix(c, Shade.rgb, Shade.a * smoothstep(0.62, 1.0, uv.y))
+	c = mix(c, Shade.rgb, 0.06 * smoothstep(0.25, 0.75, length(uv - vec2(0.5))))
+	pixel := floor(dst.xy)
+	n := dither(pixel) + 2.0*grain(pixel)
+	return vec4(clamp(c + vec3(n / 255.0), vec3(0), vec3(1)), 1)
+}
+`
+
+var backdropShader = sync.OnceValue(func() *shader.Shader { return shader.MustCompile(backdropSource) })
+
+const flowSource = `package main
+
+var Time float
+var Top vec4
+var Foot vec4
+var Shade vec4
+var Base vec3
+` + backdropDither + backdropGrain + `
+
+func rotate(p vec2, angle float) vec2 {
+	s := sin(angle)
+	c := cos(angle)
+	return vec2(c*p.x - s*p.y, s*p.x + c*p.y)
+}
+
+func coverAt(p vec2, size vec2) vec3 {
+	return image0Sample(clamp((p + vec2(0.5))*size, vec2(0.5), size - vec2(0.5))).rgb
+}
+
+func glow(p vec2, size vec2, t float, phase float) vec3 {
+	center := vec2(0.35*sin(0.36*t + phase), 0.28*sin(0.29*t + 2.0*phase))
+	d := (p - center) / vec2(0.33, 0.39)
+	color := coverAt(rotate(vec2(0.32, 0), phase + 0.22*t), size)
+	return color * (0.55 * exp(-dot(d, d)))
+}
+
+func Fragment(dst vec4, pos vec2) vec4 {
+	uv := pos / rectSize()
+	c := mix(Top.rgb, Foot.rgb, uv.y)
+	size := image0Size()
+	if size.x > 0 {
+		t := Time
+		p := uv - vec2(0.5)
+		warp := 0.09 * vec2(sin(4.0*p.y + 0.34*t), cos(4.0*p.x - 0.31*t))
+		base := coverAt(rotate(0.91*p + warp, 0.23*t), size)
+		// Screen the moving lights over the cover before compressing highlights.
+		a := glow(p, size, t, 0.3)
+		b := glow(p, size, t, 2.4)
+		d := glow(p, size, t, 4.5)
+		one := vec3(1)
+		cover := one - (one-base)*(one-a)*(one-b)*(one-d)
+		luma := dot(cover, vec3(0.2126, 0.7152, 0.0722))
+		tone := 0.44 * luma * (1.45 - 0.45*luma)
+		c = Base + vec3(tone) + 0.88*(cover - vec3(luma))
+	}
+	c = mix(c, Shade.rgb, Shade.a * smoothstep(0.62, 1.0, uv.y))
+	c = mix(c, Shade.rgb, 0.06 * smoothstep(0.25, 0.75, length(uv - vec2(0.5))))
+	pixel := floor(dst.xy)
+	n := dither(pixel) + 2.0*grain(pixel)
+	return vec4(clamp(c + vec3(n / 255.0), vec3(0), vec3(1)), 1)
+}
+`
+
+var flowShader = sync.OnceValue(func() *shader.Shader { return shader.MustCompile(flowSource) })
 
 // fogSource paints the fog: noise of five octaves, warped by noise of
 // its own so that it billows rather than slides, rising with Time, Fog
@@ -42,6 +149,7 @@ var Time float
 var Bass float
 var Deep vec4
 var Fog vec4
+` + backdropDither + `
 
 func hash(p vec2) float {
 	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453)
@@ -97,13 +205,13 @@ func Fragment(dst vec4, pos vec2) vec4 {
 		glint := 0.5 + 0.5*sin(t*(1.5+2.0*h)+h*40.0)
 		c += vec3(0.75, 0.82, 1.0) * exp(-d*d) * glint * (0.25 + 0.3*m)
 	}
-	return vec4(c, 1)
+	return vec4(clamp(c + vec3(dither(floor(dst.xy)) / 255.0), vec3(0), vec3(1)), 1)
 }
 `
 
 var fogShader = sync.OnceValue(func() *shader.Shader { return shader.MustCompile(fogSource) })
 
-// backdropFrame is how often the fog is painted while it moves.
+// backdropFrame is how often an animated backdrop is painted while it moves.
 const BackdropFrame = time.Second / 30
 
 // backdropFade is how long another song's backdrop takes to fade in.
@@ -117,7 +225,7 @@ type BackdropCache struct {
 	FadeAt time.Time  // when it began to
 	Art    *art.Artwork
 	Tint   ui.Color
-	Fog    bool
+	Style  string
 	At     time.Time // when it was painted
 	Drift  float64   // the clouds' time, in seconds, which stops on pause
 	Speed  float64   // how fast drift goes: 1 playing, 0 paused
@@ -125,20 +233,28 @@ type BackdropCache struct {
 	Last   time.Time
 }
 
-// Backdrop paints the backdrop behind Now Playing, still or fog.
+// Backdrop paints the selected backdrop behind Now Playing.
 func Backdrop(c *ui.Context, d Deps, artwork *art.Artwork, tint ui.Color) {
 	pl := d.Player
-	fog, still := d.Settings.Fog, c.Preferences().ReduceMotion
+	style, still := d.Settings.BackdropStyleMode(), c.Preferences().ReduceMotion
 	ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).PassThrough().Draw(func(p *ui.Painter, r ui.Rect) {
-		// The CPU, drawing the fog for want of a GPU, paints far fewer
-		// pixels, and those once a song: the fog stays still.
 		gpu := p.Accelerated()
-		div := float32(8)
-		if fog && gpu {
-			div = 2
+		scale := p.Scale()
+		cw := max(1, int(math.Ceil(float64(r.W*scale))))
+		ch := max(1, int(math.Ceil(float64(r.H*scale))))
+		if style == settings.BackdropFog {
+			// The CPU, drawing the fog for want of a GPU, paints far fewer
+			// pixels, and those once a song: the fog stays still.
+			div := float32(8)
+			if gpu {
+				div = 2
+			}
+			cw, ch = int(r.W/div)+1, int(r.H/div)+1
 		}
-		cw, ch := int(r.W/div)+1, int(r.H/div)+1
 		bd := d.BackdropCache
+		if bd.Style != style {
+			*bd = BackdropCache{Style: style}
+		}
 		if bd.Canvas != nil {
 			if w, h := bd.Canvas.Size(); w != cw || h != ch {
 				bd.Canvas, bd.Before = nil, nil
@@ -149,21 +265,29 @@ func Backdrop(c *ui.Context, d Deps, artwork *art.Artwork, tint ui.Color) {
 			// Another song: the last one's stays as it was, fading out.
 			bd.Canvas, bd.Before, bd.FadeAt = bd.Before, bd.Canvas, now
 		}
-		moving := fog && gpu && !still
-		lv, live := pl.Levels()
-		moved := bd.Step(now, pl.Playing() && moving, lv, live && moving)
+		moved := false
+		moving := gpu && !still
+		switch style {
+		case settings.BackdropFog:
+			lv, live := pl.Levels()
+			moved = bd.Step(now, pl.Playing() && moving, lv, live && moving)
+		case settings.BackdropFlow:
+			moved = bd.StepFlow(now, pl.Playing(), moving && artwork != nil && artwork.Backdrop != nil)
+		}
 		due := now.Sub(bd.At) >= BackdropFrame-2*time.Millisecond
-		if bd.Canvas == nil || bd.Art != artwork || bd.Tint != tint || bd.Fog != fog || moved && due {
+		if bd.Canvas == nil || bd.Art != artwork || bd.Tint != tint || moved && due {
 			if bd.Canvas == nil {
 				bd.Canvas = ui.NewCanvas(cw, ch)
 			}
-			bd.Art, bd.Tint, bd.Fog, bd.At = artwork, tint, fog, now
-			bass := bd.Level.Group(0, 6)
+			bd.Art, bd.Tint, bd.At = artwork, tint, now
 			bd.Canvas.Draw(p, func(cp *ui.Painter) {
 				box := ui.Rect{W: float32(cw), H: float32(ch)}
-				if fog {
-					DrawFog(cp, box, tint, float32(bd.Drift), bass)
-				} else {
+				switch style {
+				case settings.BackdropFog:
+					DrawFog(cp, box, tint, float32(bd.Drift), bd.Level.Group(0, 6))
+				case settings.BackdropFlow:
+					DrawFlow(cp, box, artwork, tint, float32(bd.Drift))
+				default:
 					drawBackdrop(cp, box, artwork, tint)
 				}
 			})
@@ -185,9 +309,26 @@ func Backdrop(c *ui.Context, d Deps, artwork *art.Artwork, tint ui.Color) {
 	})
 }
 
-// step moves the drift and the pulse on to now, and reports whether either
+// StepFlow freezes immediately when animation is disabled and otherwise
+// eases with playback.
+func (bd *BackdropCache) StepFlow(now time.Time, playing, animate bool) bool {
+	if !animate {
+		bd.Speed, bd.Last = 0, time.Time{}
+		return false
+	}
+	bd.stepDrift(now, playing)
+	return bd.Speed > 0
+}
+
+// Step moves the drift and the pulse on to now, and reports whether either
 // still moves.
 func (bd *BackdropCache) Step(now time.Time, playing bool, lv [player.Bands]float32, live bool) bool {
+	bd.stepDrift(now, playing)
+	bd.Level.Step(now, lv, live)
+	return bd.Speed > 0 || bd.Level.Group(0, 6) > 0.004
+}
+
+func (bd *BackdropCache) stepDrift(now time.Time, playing bool) {
 	dt := now.Sub(bd.Last).Seconds()
 	if bd.Last.IsZero() || dt > 0.2 {
 		dt = 1.0 / 30
@@ -203,33 +344,49 @@ func (bd *BackdropCache) Step(now time.Time, playing bool, lv [player.Bands]floa
 		bd.Speed = to
 	}
 	bd.Drift += bd.Speed * dt
-	bd.Level.Step(now, lv, live)
-	return bd.Speed > 0 || bd.Level.Group(0, 6) > 0.004
 }
 
 // drawBackdrop paints the still backdrop in r.
 func drawBackdrop(p *ui.Painter, r ui.Rect, artwork *art.Artwork, tint ui.Color) {
 	top, foot := BackdropColors(tint)
-	p.FillGradient(r, ui.LinearGradient{Angle: 180, Oklab: true, Stops: []ui.GradientStop{
-		{Color: top, At: 0}, {Color: foot, At: 1},
-	}}, 0)
+	var blurred *ui.Bitmap
+	var cover ui.Rect
 	if artwork != nil && artwork.Backdrop != nil {
-		// The cover, blurred, as a faint wash of its own colors.
-		p.ImageRegion(artwork.Backdrop, ui.Rect{W: 48, H: 48}, coverRect(r, 48, 48), ui.ImageOptions{Tint: white.Alpha(0.1)})
+		blurred = artwork.Backdrop
+		w, h := blurred.Size()
+		cover = coverRect(r, float32(w), float32(h))
 	}
-	// Darker toward the foot, under the controls.
-	p.FillGradient(r, ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{
-		{Color: themeInk.Alpha(0), At: 0.55}, {Color: themeInk.Alpha(0.18), At: 1},
-	}}, 0)
+	backdropShader().Draw(p, r, shader.Options{
+		Uniforms: map[string]any{
+			"Top": top, "Foot": foot, "Shade": themeInk.Alpha(0.22), "Base": baseTheme.Neutral(true, 1),
+			"Cover": [4]float32{cover.X - r.X, cover.Y - r.Y, cover.W, cover.H},
+		},
+		Images: [4]*ui.Bitmap{blurred},
+	})
 }
 
-// coverRect returns where an image of w×h goes to cover r, centered.
+// DrawFlow paints the overlapping cover colors at drift seconds.
+func DrawFlow(p *ui.Painter, r ui.Rect, artwork *art.Artwork, tint ui.Color, drift float32) {
+	top, foot := BackdropColors(tint)
+	var blurred *ui.Bitmap
+	if artwork != nil {
+		blurred = artwork.Backdrop
+	}
+	flowShader().Draw(p, r, shader.Options{
+		Uniforms: map[string]any{
+			"Time": drift, "Top": top, "Foot": foot, "Shade": themeInk.Alpha(0.22), "Base": baseTheme.Neutral(true, 1),
+		},
+		Images: [4]*ui.Bitmap{blurred},
+	})
+}
+
+// coverRect centers an image of w×h with a small overscan past r.
 func coverRect(r ui.Rect, w, h float32) ui.Rect {
-	s := max(r.W/w, r.H/h)
+	s := 1.08 * max(r.W/w, r.H/h)
 	return ui.Rect{X: r.X + (r.W-w*s)/2, Y: r.Y + (r.H-h*s)/2, W: w * s, H: h * s}
 }
 
-// backdropColors returns the top and the foot of the backdrop's gradient
+// BackdropColors returns the top and the foot of the backdrop's gradient
 // for a cover of tint: its hue, deep and rich, at the same depth whatever
 // the cover, so that white reads over it, as NetEase's player paints it.
 // A gray cover stays gray.
@@ -241,7 +398,7 @@ func BackdropColors(tint ui.Color) (top, foot ui.Color) {
 	return baseTheme.HSVColor(h, s, 0.35), baseTheme.HSVColor(h, min(s*1.05, 0.7), 0.24)
 }
 
-// drawFog paints the fog of tint in r at drift seconds, lit by bass.
+// DrawFog paints the fog of tint in r at drift seconds, lit by bass.
 func DrawFog(p *ui.Painter, r ui.Rect, tint ui.Color, drift, bass float32) {
 	deep, fog := fogColors(tint)
 	fogShader().Draw(p, r, shader.Options{Uniforms: map[string]any{

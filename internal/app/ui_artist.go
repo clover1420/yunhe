@@ -4,6 +4,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"lilt/internal/media/qqmusic"
+	"lilt/internal/ui/base/hoverfx"
 )
 
 // artistLinks shows a track's artists as its credits read, each a link to
@@ -333,12 +334,31 @@ func (a *app) scrollPage(c *ui.Context, content func()) {
 }
 
 func (a *app) scrollPageWithState(c *ui.Context, state *ui.ScrollState, content func()) {
-	top, bottom := a.insets(c)
-	ui.Scroll(c.Key(a.route)).TrackScroll(state).Grow(1).Padding(top+pageGap, pagePad-12, bottom+32, pagePad-12).ScrollbarInsets(top, 0, bottom, 0).Children(func() {
+	a.pageScroll(c, state).Children(func() {
 		a.startMark(c)
 		defer a.endMark(c)
 		content()
 	})
+}
+
+// scrollPageRows scrolls a page of rows, telling them whether the pointer may
+// light one up and where the hover capsule goes.
+func (a *app) scrollPageRows(c *ui.Context, content func(allowHover bool, glide *hoverGlideTarget)) {
+	state := &a.pageState().scroll
+	scroll := a.pageScroll(c, state)
+	allowHover := hoverfx.ScrollAllowed(c, scroll, state.Y)
+	top, bottom := a.insets(c)
+	glide := hoverfx.Glide(c, scroll, hoverfx.HoverTint(a.pal), 10, hoverfx.ListGlideDuration, top, bottom)
+	scroll.Children(func() {
+		a.startMark(c)
+		defer a.endMark(c)
+		content(allowHover, glide)
+	})
+}
+
+func (a *app) pageScroll(c *ui.Context, state *ui.ScrollState) ui.Element {
+	top, bottom := a.insets(c)
+	return ui.Scroll(c.Key(a.route)).TrackScroll(state).Grow(1).Padding(top+pageGap, pagePad-12, bottom+32, pagePad-12).ScrollbarInsets(top, 0, bottom, 0)
 }
 
 // listPageWithKey gives album grids the same row shell as track lists, keeping

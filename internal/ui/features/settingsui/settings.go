@@ -79,6 +79,13 @@ var ProgressEffects = []struct{ ID, Label string }{
 	{"squiggly", "波浪"},
 }
 
+// BackdropStyles are the looks Now Playing's backdrop may take.
+var BackdropStyles = []struct{ ID, Label string }{
+	{settings.BackdropFrosted, "关闭"},
+	{settings.BackdropFlow, "流光"},
+	{settings.BackdropFog, "烟雾"},
+}
+
 // Ink holds the colors of what is on a pane.
 type Ink struct {
 	Text, Muted ui.Color
@@ -103,11 +110,9 @@ type Deps struct {
 	Dirty  *bool
 
 	Notch       bool
-	Updates     bool
 	CacheMoving bool
 	// TaskbarLyrics shows the taskbar panel's material choice.
-	TaskbarLyrics bool
-
+	TaskbarLyrics            bool
 	Theme                    func(*ui.Context) theme.Palette
 	Ink                      func(onDark bool) Ink
 	PaneLook                 func(ui.Element, float32, bool) ui.Element
@@ -132,13 +137,9 @@ type Deps struct {
 	Fonts                    func() []Font
 	LoadFont                 func()
 
-	CheckForUpdates    func()
-	LastUpdateCheck    func() time.Time
-	UpdateChecks       func() bool
-	SetUpdateChecks    func(bool)
-	UpdateDownloads    func() bool
-	SetUpdateDownloads func(bool)
-	Version            func() string
+	CheckForUpdates func()
+	UpdateStatus    func() string
+	Version         func() string
 }
 
 // Panel is the settings, a pane over the window while they are open.
@@ -660,39 +661,50 @@ func content(c *ui.Context, d Deps) {
 	})
 
 	group(Playback, "实验性功能", func() {
-		row("烟雾背景", "播放页的背景化作封面色调的烟雾，缓缓升起，随低音起伏；仍在打磨，会多用一些电量", func() {
-			if ui.Switch(c.Key("fog"), &s.Fog).Label("烟雾背景").Changed() {
-				d.Changed()
+		row("动态背景", "流光让封面色块缓慢流动，烟雾随低音起伏。播放时会多用一些电量。", func() {
+			style := s.BackdropStyleMode()
+			chosen := BackdropStyles[0].Label
+			labels := make([]string, len(BackdropStyles))
+			for i, option := range BackdropStyles {
+				labels[i] = option.Label
+				if option.ID == style {
+					chosen = option.Label
+				}
+			}
+			if ui.Select(c.Key("backdrop-style"), &chosen, labels).Label("选择动态背景").Width(150).Changed() {
+				for _, option := range BackdropStyles {
+					if option.Label == chosen {
+						s.SetBackdropStyle(option.ID)
+					}
+				}
+				s.Save()
+				d.Redraw()
 			}
 		})
 	})
 
 	group(About, "关于与更新", func() {
-		row("当前版本 "+d.Version(), "", func() {
-			if d.Updates {
-				if ui.Button(c.Key("check-updates"), "检查更新").Clicked() {
-					d.CheckForUpdates()
-				}
+		row("当前版本 "+d.Version(), d.UpdateStatus(), func() {
+			if ui.Button(c.Key("check-updates"), "检查更新").Clicked() {
+				d.CheckForUpdates()
 			}
 		})
-		if d.Updates {
-			desc := ""
-			if t := d.LastUpdateCheck(); !t.IsZero() {
-				desc = "上次检查：" + appui.RelativeTime(t, time.Now())
-			}
-			row("自动检查更新", desc, func() {
-				on := d.UpdateChecks()
-				if ui.Switch(c.Key("update-checks"), &on).Label("自动检查更新").Changed() {
-					d.SetUpdateChecks(on)
-				}
-			})
-			row("自动下载并安装", "", func() {
-				on := d.UpdateDownloads()
-				if ui.Switch(c.Key("update-downloads"), &on).Label("自动下载并安装").Disabled(!d.UpdateChecks()).Changed() {
-					d.SetUpdateDownloads(on)
-				}
-			})
+		last := ""
+		if t := s.LastUpdateCheck; !t.IsZero() {
+			last = "上次检查：" + appui.RelativeTime(t, time.Now())
 		}
+		row("自动检查更新", last, func() {
+			on := s.AutoCheckUpdatesEnabled()
+			if ui.Switch(c.Key("update-checks"), &on).Label("自动检查更新").Changed() {
+				s.AutoCheckUpdates = &on
+				d.Changed()
+			}
+		})
+		row("问题反馈", "", func() {
+			ui.Button(c.Key("feedback"), "打开").Label("打开问题反馈").OnClick(func() {
+				c.Services().OpenURL("https://github.com/Amamiya23/mygo-qyin/issues")
+			})
+		})
 	})
 }
 

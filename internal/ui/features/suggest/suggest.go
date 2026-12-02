@@ -56,6 +56,9 @@ type Deps struct {
 	// the glass of the app's other panes cannot sample the system's
 	// material there, and would tint the popup gray.
 	PaneSolid func(e ui.Element, radius float32, onDark bool) ui.Element
+	// Colors, if set, gives the field's material-aware colors; the palette
+	// alone cannot see through a translucent sidebar.
+	Colors func(c *ui.Context) FieldColors
 
 	Fetch func(ctx context.Context, q string) (qqmusic.Suggestions, error)
 
@@ -159,21 +162,47 @@ func Key(kind string, id int64, mid string) string {
 	return ""
 }
 
+// FieldColors are the search field's colors over the sidebar's material.
+type FieldColors struct {
+	Background ui.Color
+	Hover      ui.Color
+	Border     ui.Color
+	Focus      ui.Color
+}
+
 // Field is the search field atop the sidebar, which suggests what its query
 // may be after as it is typed, and, empty, lists the searches before.
 func Field(c *ui.Context, d Deps) {
 	p := d.Palette
 	field := ui.Row(c).Height(34).PaddingX(12).Gap(7).Radius(17).AlignItems(ui.Center).Margin(0, 0, 14, 0)
-	if c.Focused(*d.Box) {
-		field.Background(p.Bg).Shadow(0, 0, 0, 3, p.Accent.Alpha(0.25)).Border(1, p.Accent.Alpha(0.6))
-	} else {
-		field.Background(p.Hover).Border(1, p.Hairline)
+	focused := c.Focused(*d.Box)
+	hovered := field.Hovered()
+	bg, border := p.Hover, p.Hairline
+	if d.Colors != nil {
+		fc := d.Colors(c)
+		bg, border = fc.Background, fc.Border
+		switch {
+		case focused:
+			bg = fc.Focus
+		case hovered:
+			bg = fc.Hover
+		}
 	}
+	iconColor := p.Faint
+	if focused {
+		border = p.Accent.Alpha(0.55)
+		iconColor = p.Text
+		field.Shadow(0, 0, 0, 3, p.Accent.Alpha(0.18))
+	} else if hovered || strings.TrimSpace(*d.Query) != "" {
+		iconColor = p.Muted
+	}
+	motion := ui.Animation{Duration: 120 * time.Millisecond}
+	field.Background(field.AnimateColor("bg", bg, motion)).Border(1, field.AnimateColor("border", border, motion))
 	field.Children(func() {
-		ui.Icon(c, appui.IconSearch).Size(14, 14).TextColor(p.Muted)
+		ui.Icon(c, appui.IconSearch).Size(14, 14).TextColor(field.AnimateColor("icon", iconColor, motion))
 		cb := ui.ComboboxBase(c.Key("search"), d.Query)
 		in := cb.Input.Bind(d.Box).Grow(1).MinWidth(0).
-			Placeholder("搜索歌曲、歌手、专辑").FontSize(13).Label("搜索")
+			Placeholder("搜索").FontSize(13).Label("搜索")
 		q := strings.TrimSpace(*d.Query)
 		s := d.State
 		switch {

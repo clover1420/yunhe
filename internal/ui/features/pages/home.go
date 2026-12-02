@@ -8,6 +8,7 @@ import (
 
 	"lilt/internal/media/qqmusic"
 	"lilt/internal/ui/base/appui"
+	"lilt/internal/ui/base/hoverfx"
 	"lilt/internal/ui/base/theme"
 )
 
@@ -33,8 +34,8 @@ type HomeDeps struct {
 	LoadSongShelves func()
 	ShelfAction     func(*ui.Context, string, bool) ui.Element
 	HomeSkeleton    func(*ui.Context)
-	DailyCard       func(*ui.Context, time.Time)
-	SongShelves     func(*ui.Context, string, int, int)
+	DailyCard       func(*ui.Context, time.Time, bool)
+	SongShelves     func(*ui.Context, string, int, int, bool)
 	// SquareEntry links to the playlist square, at the head of the featured lists.
 	SquareEntry func(*ui.Context)
 }
@@ -51,7 +52,9 @@ func HomePage(c *ui.Context, d HomeDeps) {
 	}
 	now := c.Now()
 	top, bottom := d.Insets(c)
-	ui.Scroll(c.Key("home")).TrackScroll(d.Scroll).Grow(1).Padding(top+PageGap, Pad, bottom+48, Pad).ScrollbarInsets(top, 0, bottom, 0).Children(func() {
+	scroll := ui.Scroll(c.Key("home")).TrackScroll(d.Scroll).Grow(1).Padding(top+PageGap, Pad, bottom+48, Pad).ScrollbarInsets(top, 0, bottom, 0)
+	allowHover := hoverfx.ScrollAllowed(c, scroll, d.Scroll.Y)
+	scroll.Children(func() {
 		d.StartMark(c)
 		defer d.EndMark(c)
 		hello := appui.Greeting(now)
@@ -75,8 +78,8 @@ func HomePage(c *ui.Context, d HomeDeps) {
 			d.HomeSkeleton(c)
 			return
 		}
-		d.DailyCard(c, now)
-		d.SongShelves(c, "song-shelves", 0, 1)
+		d.DailyCard(c, now, allowHover)
+		d.SongShelves(c, "song-shelves", 0, 1, allowHover)
 
 		if len(d.RecPlaylists) > 0 {
 			Section(c, "今日为你推荐")
@@ -87,7 +90,7 @@ func HomePage(c *ui.Context, d HomeDeps) {
 			})
 		}
 
-		d.SongShelves(c, "more-song-shelves", 1, 3)
+		d.SongShelves(c, "more-song-shelves", 1, 3, allowHover)
 
 		ui.Row(c).Margin(34, 0, 14, 0).Gap(8).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, "精选歌单").FontSize(19).FontWeight(700).LetterSpacing(-0.3).Grow(1)

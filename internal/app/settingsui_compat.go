@@ -38,7 +38,6 @@ func (a *app) settingsDeps() settingsui.Deps {
 		Scroll:                   &a.settingsScroll,
 		Dirty:                    &a.settingsDirty,
 		Notch:                    a.notch != nil,
-		Updates:                  a.updates,
 		CacheMoving:              a.cacheMoving,
 		Theme:                    a.applyTheme,
 		Ink:                      a.settingsInk,
@@ -64,12 +63,8 @@ func (a *app) settingsDeps() settingsui.Deps {
 		SetTaskbarLyricsCover:    a.setTaskbarLyricsCover,
 		Fonts:                    a.settingsFonts,
 		LoadFont:                 a.loadFont,
-		CheckForUpdates:          checkForUpdates,
-		LastUpdateCheck:          lastUpdateCheck,
-		UpdateChecks:             updateChecks,
-		SetUpdateChecks:          setUpdateChecks,
-		UpdateDownloads:          updateDownloads,
-		SetUpdateDownloads:       setUpdateDownloads,
+		CheckForUpdates:          func() { a.checkForUpdates(true) },
+		UpdateStatus:             a.updateStatus,
 		Version:                  func() string { return mygo.App.Version() },
 	}
 }

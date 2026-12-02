@@ -33,6 +33,10 @@ const (
 	progressStandard = settingspkg.ProgressStandard
 	progressSmoke    = settingspkg.ProgressSmoke
 	progressSquiggly = settingspkg.ProgressSquiggly
+
+	backdropFrosted = settingspkg.BackdropFrosted
+	backdropFlow    = settingspkg.BackdropFlow
+	backdropFog     = settingspkg.BackdropFog
 )
 
 // oldName is the app's previous name; older NetEase data stays separate.

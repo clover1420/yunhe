@@ -10,6 +10,7 @@ import (
 	"lilt/internal/media/player"
 	"lilt/internal/media/qqmusic"
 	"lilt/internal/ui/base/appui"
+	"lilt/internal/ui/base/hoverfx"
 	"lilt/internal/ui/base/theme"
 )
 
@@ -46,6 +47,7 @@ type ShelfDeps struct {
 
 	CoverFill func(*ui.Context, string, int, float32)
 	Like      func(*ui.Context, *qqmusic.Track, float32, ui.Color)
+	Liked     func(*qqmusic.Track) bool
 	SongItems func(*qqmusic.Track, int64) func(*ui.Menu)
 	Bars      func(*ui.Context, ui.Color)
 	Action    func(*ui.Context, string, string) ui.Element
@@ -60,7 +62,7 @@ type ShelfDeps struct {
 
 // SongShelfSection shows shelves [start, end) of the recommendations, or
 // the invitation to sign in.
-func SongShelfSection(c *ui.Context, d ShelfDeps, start, end int) {
+func SongShelfSection(c *ui.Context, d ShelfDeps, start, end int, allowHover bool) {
 	info := d.Info()
 	if !info.SignedIn {
 		if start != 0 {
@@ -83,7 +85,7 @@ func SongShelfSection(c *ui.Context, d ShelfDeps, start, end int) {
 		if len(shelf.Tracks) == 0 {
 			continue
 		}
-		SongShelfCard(c.Key(shelf), d, shelf)
+		SongShelfCard(c.Key(shelf), d, shelf, allowHover)
 	}
 	if start == 0 && (info.Err != "" || len(info.Shelves) == 0) {
 		ui.Row(c.Key("status")).Margin(24, 0, 0, 0).Gap(10).AlignItems(ui.Center).Children(func() {
@@ -98,7 +100,7 @@ func SongShelfSection(c *ui.Context, d ShelfDeps, start, end int) {
 }
 
 // SongShelfCard is a shelf's title over its grid of songs, paged across.
-func SongShelfCard(c *ui.Context, d ShelfDeps, shelf *qqmusic.SongShelf) {
+func SongShelfCard(c *ui.Context, d ShelfDeps, shelf *qqmusic.SongShelf, allowHover bool) {
 	pager := d.Pager(shelf)
 	columns := d.Columns(c)
 	resized := pager.Size() != columns*2
@@ -145,7 +147,7 @@ func SongShelfCard(c *ui.Context, d ShelfDeps, shelf *qqmusic.SongShelf) {
 			}
 			grid.Translate(lag*20, 0).Opacity(1 - 0.22*fade).Children(func() {
 				for i := start; i < min(start+pager.Size(), len(shelf.Tracks)); i++ {
-					SongShelfRow(c.Key(shelf.Tracks[i].ID), d, shelf, i)
+					SongShelfRow(c.Key(shelf.Tracks[i].ID), d, shelf, i, allowHover && lag == 0)
 				}
 			})
 		})
@@ -188,7 +190,7 @@ func ShelfHasPlayable(shelf *qqmusic.SongShelf) bool {
 }
 
 // SongShelfRow is a song in a shelf's grid.
-func SongShelfRow(c *ui.Context, d ShelfDeps, shelf *qqmusic.SongShelf, i int) {
+func SongShelfRow(c *ui.Context, d ShelfDeps, shelf *qqmusic.SongShelf, i int, allowHover bool) {
 	p := d.Palette
 	tr := &shelf.Tracks[i]
 	cur := d.Player.Current()
@@ -197,22 +199,22 @@ func SongShelfRow(c *ui.Context, d ShelfDeps, shelf *qqmusic.SongShelf, i int) {
 	row.Children(func() {
 		b := ui.ButtonBase(c.Key("song")).Grow(1).Shrink(1).MinWidth(0).Gap(10).AlignItems(ui.Center).Label(tr.Name).
 			Disabled(!tr.Playable()).OnClick(func() { d.PlaySong(shelf, i) })
-		hovered := row.Hovered() || b.FocusVisible()
-		bg := ui.Transparent
-		if current {
-			bg = theme.Accent(p.Dark, 3)
-		} else if hovered {
-			bg = p.Hover
-		}
-		row.Background(row.AnimateColor("bg", bg, ui.Animation{Duration: 100 * time.Millisecond}))
+		hovered := allowHover && row.Hovered()
+		row.Background(hoverfx.QuietRowBackground(b, p, current, hovered))
+		revealed := hoverfx.RowReveal(c, b, hovered)
 		if !tr.Playable() {
 			b.Opacity(0.42)
 		}
 		b.Children(func() {
-			ui.Box(c).Size(48, 48).Radius(8).Children(func() {
+			coverSlot := ui.Box(c).Size(48, 48).Radius(8)
+			overlayAlpha := coverSlot.AnimateTo("play-overlay", hoverfx.BoolFloat(current || (revealed && tr.Playable())), ui.Animation{Duration: hoverfx.RowFadeDuration})
+			if current {
+				overlayAlpha = 1
+			}
+			coverSlot.Children(func() {
 				d.CoverFill(c, tr.Album.PicURL, 120, 6)
-				if hovered || current {
-					ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Radius(8).Center().Background(theme.Shade(5)).PassThrough().Children(func() {
+				if overlayAlpha > 0.01 {
+					ui.Box(c).Absolute().Fill().Radius(8).Center().Background(theme.Shade(5)).Opacity(overlayAlpha).PassThrough().Children(func() {
 						if current && d.Player.Playing() {
 							d.Bars(c, theme.Paper)
 						} else {
@@ -230,7 +232,9 @@ func SongShelfRow(c *ui.Context, d ShelfDeps, shelf *qqmusic.SongShelf, i int) {
 				ui.Text(c, tr.ArtistNames()).FontSize(12).TextColor(p.Muted).SingleLine()
 			})
 		})
-		d.Like(c.Key("like"), tr, 14, p.Muted)
+		rowLikeButton(c, d.Liked(tr), revealed, func() {
+			d.Like(c.Key("like"), tr, 14, p.Muted)
+		})
 	})
 }
 

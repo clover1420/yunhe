@@ -167,7 +167,7 @@ func readTaskbarLyricsPlacement() (Placement, error) {
 		return Placement{}, fmt.Errorf("taskbar has insufficient free space")
 	}
 	height := min(int(client.bottom), 42*int(dpi)/96)
-	return Placement{Parent: parent, Taskbar: root, X: x, Y: (int(client.bottom) - height) / 2, Width: width, Height: height, DPI: uint32(dpi), Dark: taskbarUsesDarkTheme(), RightAligned: leftTaskbar}, nil
+	return Placement{Parent: parent, Taskbar: root, X: x, Y: (int(client.bottom) - height) / 2, Width: width, Height: height, DPI: uint32(dpi), Dark: TaskbarUsesDarkTheme(), RightAligned: leftTaskbar}, nil
 }
 
 // Windows 11 lets the taskbar align its app icons left or center. Center keeps
@@ -186,7 +186,9 @@ func taskbarUsesLeftAlignment(build uint32) bool {
 	return r == 0 && value == 0
 }
 
-func taskbarUsesDarkTheme() bool {
+// TaskbarUsesDarkTheme reports whether the taskbar itself is dark, which the
+// thumbnail toolbar's monochrome icons follow.
+func TaskbarUsesDarkTheme() bool {
 	path, _ := syscall.UTF16PtrFromString(`Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`)
 	name, _ := syscall.UTF16PtrFromString("SystemUsesLightTheme")
 	var value uint32
