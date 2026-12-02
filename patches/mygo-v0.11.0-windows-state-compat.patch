@@ -1,5 +1,6 @@
 diff --git a/window_state_compat.go b/window_state_compat.go
 new file mode 100644
+index 0000000..07dc342
 --- /dev/null
 +++ b/window_state_compat.go
 @@ -0,0 +1,22 @@
@@ -27,6 +28,7 @@ new file mode 100644
 +}
 diff --git a/window_state_compat_test.go b/window_state_compat_test.go
 new file mode 100644
+index 0000000..082d2a3
 --- /dev/null
 +++ b/window_state_compat_test.go
 @@ -0,0 +1,42 @@

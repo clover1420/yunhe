@@ -1,7 +1,8 @@
 diff --git a/cmd/mygo/config.go b/cmd/mygo/config.go
+index c09c118..c0d694e 100644
 --- a/cmd/mygo/config.go
 +++ b/cmd/mygo/config.go
-@@ -597,10 +597,15 @@
+@@ -910,10 +910,15 @@ func (c *Config) devIcon() string {
  	if c.Icon == "" {
  		return ""
  	}
@@ -20,32 +21,35 @@ diff --git a/cmd/mygo/config.go b/cmd/mygo/config.go
 +	return strings.TrimSuffix(icon, ext) + "-dev" + ext
 +}
 diff --git a/cmd/mygo/dev.go b/cmd/mygo/dev.go
+index 31118d9..47214e8 100644
 --- a/cmd/mygo/dev.go
 +++ b/cmd/mygo/dev.go
-@@ -542,8 +542,8 @@
+@@ -581,9 +581,9 @@ func devHelp() string {
  
  // devConfig configures the development app: "<Name> Dev" with the
  // identifier "<identifier>.dev", so that its data, preferences and single
 -// instance lock stay apart from the production app's, and the icon's -dev
--// sibling for its icon, when there is one, to tell it from the app's.
+-// sibling for its icon, when there is one, to tell it from the app's. It
+-// carries no macOS app extensions, which the system would offer a second
 +// instance lock stay apart from the production app's, and the icons' -dev
 +// siblings, when present, to tell it from the app's, including macos.icon.
++// It carries no macOS app extensions, which the system would offer a second
+ // copy of.
  func devConfig(c *Config) *Config {
  	d := *c
- 	d.deps = nil // a build of its own, which lists its packages anew
-@@ -554,6 +554,11 @@
- 	}
+@@ -597,6 +597,11 @@ func devConfig(c *Config) *Config {
  	if icon := c.devIcon(); icon != "" {
  		d.Icon = icon
-+	}
+ 	}
 +	if c.MacOS.Icon != "" {
 +		if icon := devIconPath(c.MacOS.Icon); fileExists(c.path(icon)) {
 +			d.MacOS.Icon = icon
 +		}
- 	}
++	}
  	return &d
  }
-@@ -774,16 +779,20 @@
+ 
+@@ -819,16 +824,20 @@ func (s *devSession) windowsResources(c, dc *Config) (cleanup func(), err error)
  
  // icon returns the app icon as .icns, rendering it only when it changed.
  func (s *devSession) icon(c *Config) ([]byte, error) {
@@ -70,36 +74,9 @@ diff --git a/cmd/mygo/dev.go b/cmd/mygo/dev.go
  		if err != nil {
  			return nil, err
  		}
-diff --git a/cmd/mygo/watch.go b/cmd/mygo/watch.go
---- a/cmd/mygo/watch.go
-+++ b/cmd/mygo/watch.go
-@@ -29,7 +29,7 @@
- type buildInputs struct {
- 	sourceDirs []string // directories of compiled packages: their .go and .s files
- 	fileDirs   []string // directories of embedded files: all their files
--	files      []string // go.mod and go.sum files, the configuration, the icon, entitlements
-+	files      []string // go.mod and go.sum files, the configuration, the icons, entitlements
- 	// resources is the resources directory: everything in it but the
- 	// platform directories of other platforms.
- 	resources string
-@@ -77,6 +77,15 @@
- 	}
- 	if c.Icon != "" {
- 		in.files = append(in.files, c.path(c.Icon))
-+	}
-+	if icon := c.MacOS.Icon; icon != "" {
-+		// Watch the missing sibling too, so adding it switches the dev icon.
-+		icons := []string{c.path(icon), c.path(devIconPath(icon))}
-+		if strings.EqualFold(filepath.Ext(icon), ".icon") {
-+			in.trees = append(in.trees, icons...)
-+		} else {
-+			in.files = append(in.files, icons...)
-+		}
- 	}
- 	if c.MacOS.Entitlements != "" {
- 		in.files = append(in.files, c.path(c.MacOS.Entitlements))
 diff --git a/cmd/mygo/dev_icon_test.go b/cmd/mygo/dev_icon_test.go
 new file mode 100644
+index 0000000..8600398
 --- /dev/null
 +++ b/cmd/mygo/dev_icon_test.go
 @@ -0,0 +1,189 @@
@@ -292,3 +269,32 @@ new file mode 100644
 +		t.Fatal(err)
 +	}
 +}
+diff --git a/cmd/mygo/watch.go b/cmd/mygo/watch.go
+index 8be56ac..168351c 100644
+--- a/cmd/mygo/watch.go
++++ b/cmd/mygo/watch.go
+@@ -29,7 +29,7 @@ import (
+ type buildInputs struct {
+ 	sourceDirs []string // directories of compiled packages: their .go and .s files
+ 	fileDirs   []string // directories of embedded files: all their files
+-	files      []string // go.mod and go.sum files, the configuration, the icon, entitlements
++	files      []string // go.mod and go.sum files, the configuration, icons, entitlements
+ 	// resources is the resources directory: everything in it but the
+ 	// platform directories of other platforms.
+ 	resources string
+@@ -78,6 +78,15 @@ func listBuildInputs(c *Config) (*buildInputs, error) {
+ 	if c.Icon != "" {
+ 		in.files = append(in.files, c.path(c.Icon))
+ 	}
++	if icon := c.MacOS.Icon; icon != "" {
++		// Watch the missing sibling too, so adding it switches the dev icon.
++		icons := []string{c.path(icon), c.path(devIconPath(icon))}
++		if strings.EqualFold(filepath.Ext(icon), ".icon") {
++			in.trees = append(in.trees, icons...)
++		} else {
++			in.files = append(in.files, icons...)
++		}
++	}
+ 	if a := c.Android.AdaptiveIcon; a != nil {
+ 		in.files = append(in.files, c.path(a.Foreground))
+ 	}

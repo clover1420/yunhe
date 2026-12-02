@@ -1,22 +1,23 @@
 diff --git a/internal/linux/layer.go b/internal/linux/layer.go
+index ac31732..ea06c27 100644
 --- a/internal/linux/layer.go
 +++ b/internal/linux/layer.go
-@@ -69,6 +69,14 @@
- 		layerSupported = ok && gtkLayerIsSupported()
- 	})
+@@ -72,6 +72,14 @@ func loadLayerShell() bool {
  	return layerSupported
-+}
-+
+ }
+ 
 +// PreparePanelScreen loads the panel's logical coordinates before core state
 +// restoration can mistake a saved bottom-edge position for an off-screen one.
 +func (b *Backend) PreparePanelScreen() {
 +	if !b.onX11 && loadLayerShell() {
 +		initLayerGeometry()
 +	}
- }
- 
++}
++
  // initLayer makes a new panel a layer surface where it can be one, before
-@@ -144,9 +152,11 @@
+ // GTK realizes it, and reports whether it did. Without a position, the
+ // compositor centers it on the output it chooses, the one the user is on.
+@@ -177,9 +185,11 @@ func (w *window) layerPressed() {
  // placeLayer puts a layer surface's top-left corner at x, y, on the output
  // there, with margins from that output's top and left edges.
  func (w *window) placeLayer(x, y int) {
@@ -31,7 +32,7 @@ diff --git a/internal/linux/layer.go b/internal/linux/layer.go
  	gtkLayerSetMonitor(w.win, m)
  	gtkLayerSetAnchor(w.win, edgeTop, true)
  	gtkLayerSetAnchor(w.win, edgeLeft, true)
-@@ -200,6 +210,15 @@
+@@ -233,6 +243,15 @@ func (w *window) moveLayer(event ptr) bool {
  	r := m.start
  	if m.edge < 0 {
  		r.X, r.Y = r.X+dx, r.Y+dy
@@ -47,7 +48,7 @@ diff --git a/internal/linux/layer.go b/internal/linux/layer.go
  	} else {
  		// GdkWindowEdge: NORTH_WEST 0, NORTH 1, NORTH_EAST 2, WEST 3,
  		// EAST 4, SOUTH_WEST 5, SOUTH 6, SOUTH_EAST 7.
-@@ -238,6 +257,12 @@
+@@ -271,6 +290,12 @@ func (w *window) moveLayer(event ptr) bool {
  	return true
  }
  
@@ -60,7 +61,7 @@ diff --git a/internal/linux/layer.go b/internal/linux/layer.go
  // layerBounds returns where a layer surface is: where it was put, or the
  // middle of its output, as the compositor centers it.
  func (w *window) layerBounds() platform.Rect {
-@@ -259,8 +284,7 @@
+@@ -292,8 +317,7 @@ func (w *window) layerBounds() platform.Rect {
  	if m == 0 {
  		return r
  	}
@@ -70,37 +71,9 @@ diff --git a/internal/linux/layer.go b/internal/linux/layer.go
  	r.X, r.Y = int(g.X)+(int(g.Width)-r.Width)/2, int(g.Y)+(int(g.Height)-r.Height)/2
  	return r
  }
-diff --git a/internal/linux/system.go b/internal/linux/system.go
---- a/internal/linux/system.go
-+++ b/internal/linux/system.go
-@@ -29,7 +29,12 @@
- 
- func initSystemCallbacks() {
- 	cbThemeChanged = purego.NewCallback(func(a, b, data ptr) { theBackend.h.ThemeChanged() })
--	cbMonitorsChanged = purego.NewCallback(func(display, monitor, data ptr) { theBackend.h.DisplaysChanged() })
-+	cbMonitorsChanged = purego.NewCallback(func(display, monitor, data ptr) {
-+		if layerRefreshDisplays != nil {
-+			layerRefreshDisplays()
-+		}
-+		theBackend.h.DisplaysChanged()
-+	})
- 	cbPortalSignal = purego.NewCallback(portalSignal)
- 	cbPowerSignal = purego.NewCallback(func(conn, sender, path, iface, signal, params, data ptr) {
- 		child := gVariantGetChildValue(params, 0)
-@@ -266,6 +271,11 @@
- 		var geo, work gdkRectangle
- 		gdkMonitorGetGeometry(m, &geo)
- 		gdkMonitorGetWorkarea(m, &work)
-+		if layerDisplayGeometry != nil {
-+			logical := layerDisplayGeometry(m, geo)
-+			work = layerLogicalWorkArea(geo, work, logical)
-+			geo = logical
-+		}
- 		out = append(out, platform.Display{
- 			ID:          int64(i),
- 			Label:       goStr(gdkMonitorGetModel(m)),
 diff --git a/internal/linux/layer_geometry.go b/internal/linux/layer_geometry.go
 new file mode 100644
+index 0000000..1c3f4c9
 --- /dev/null
 +++ b/internal/linux/layer_geometry.go
 @@ -0,0 +1,222 @@
@@ -328,6 +301,7 @@ new file mode 100644
 +}
 diff --git a/internal/linux/layer_geometry_test.go b/internal/linux/layer_geometry_test.go
 new file mode 100644
+index 0000000..b5e395d
 --- /dev/null
 +++ b/internal/linux/layer_geometry_test.go
 @@ -0,0 +1,48 @@
@@ -379,26 +353,58 @@ new file mode 100644
 +		t.Fatalf("changed a display without fractional scaling: %+v", got)
 +	}
 +}
+diff --git a/internal/linux/system.go b/internal/linux/system.go
+index 1f23892..576087b 100644
+--- a/internal/linux/system.go
++++ b/internal/linux/system.go
+@@ -29,7 +29,12 @@ var (
+ 
+ func initSystemCallbacks() {
+ 	cbThemeChanged = purego.NewCallback(func(a, b, data ptr) { theBackend.h.ThemeChanged() })
+-	cbMonitorsChanged = purego.NewCallback(func(display, monitor, data ptr) { theBackend.h.DisplaysChanged() })
++	cbMonitorsChanged = purego.NewCallback(func(display, monitor, data ptr) {
++		if layerRefreshDisplays != nil {
++			layerRefreshDisplays()
++		}
++		theBackend.h.DisplaysChanged()
++	})
+ 	cbPortalSignal = purego.NewCallback(portalSignal)
+ 	cbPowerSignal = purego.NewCallback(func(conn, sender, path, iface, signal, params, data ptr) {
+ 		child := gVariantGetChildValue(params, 0)
+@@ -266,6 +271,11 @@ func (screen) Displays() []platform.Display {
+ 		var geo, work gdkRectangle
+ 		gdkMonitorGetGeometry(m, &geo)
+ 		gdkMonitorGetWorkarea(m, &work)
++		if layerDisplayGeometry != nil {
++			logical := layerDisplayGeometry(m, geo)
++			work = layerLogicalWorkArea(geo, work, logical)
++			geo = logical
++		}
+ 		out = append(out, platform.Display{
+ 			ID:          int64(i),
+ 			Label:       goStr(gdkMonitorGetModel(m)),
 diff --git a/internal/platform/platform.go b/internal/platform/platform.go
+index a92bcc6..8f8004b 100644
 --- a/internal/platform/platform.go
 +++ b/internal/platform/platform.go
-@@ -164,6 +164,12 @@
- // centers the window where they have not.
- type WindowStateBackend interface {
+@@ -214,6 +214,12 @@ type WindowStateBackend interface {
  	RestoreWindowState(opts *WindowOptions, pixels Rect) bool
-+}
-+
+ }
+ 
 +// PanelScreenBackend prepares a panel's screen coordinate system before
 +// restoring its saved bounds. Other windows do not load panel-only protocols.
 +type PanelScreenBackend interface {
 +	PreparePanelScreen()
- }
- 
++}
++
  // StyleBackend styles the widgets the toolkit draws for the app with the
+ // app's own style sheet (Linux: GTK's CSS, Theme.SetGTKCSS). SetStyleSheet
+ // replaces the sheet set before, or removes it for "", and keeps that one
 diff --git a/window.go b/window.go
+index f786e1a..c778ec0 100644
 --- a/window.go
 +++ b/window.go
-@@ -663,6 +663,11 @@
+@@ -719,6 +719,11 @@ func newWindow(opts WindowOptions, bg, tint *background, native uintptr, flyout
  		popts.Center = false
  	}
  	w.devTools = popts.DevTools
@@ -409,4 +415,4 @@ diff --git a/window.go b/window.go
 +	}
  	if w.stateKey != "" {
  		restoreWindowState(w.stateKey, popts)
- 	}
+ 	} else {

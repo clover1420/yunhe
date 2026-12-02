@@ -35,10 +35,10 @@ index f2d1a04..eff3771 100644
  // area or a tray's icon, as Flyout.Place resolves it in the work area of
  // the monitor that has most of the anchor, in physical pixels at the
 diff --git a/internal/windows/window.go b/internal/windows/window.go
-index 3a112e5..dd65c12 100644
+index bef6ed7..c75fd36 100644
 --- a/internal/windows/window.go
 +++ b/internal/windows/window.go
-@@ -1145,6 +1145,7 @@ func (w *window) Show() {
+@@ -1367,6 +1367,7 @@ func (w *window) Show() {
  		procShowWindow.Call(w.hwnd, swShow)
  	}
  	procSetForegroundWindow.Call(w.hwnd)
@@ -46,7 +46,7 @@ index 3a112e5..dd65c12 100644
  }
  
  func (w *window) ShowInactive() {
-@@ -1486,6 +1487,7 @@ func (w *window) SetVibrancy(material string) {
+@@ -1759,6 +1760,7 @@ func (w *window) SetVibrancy(material string) {
  	backdrop := backdropFor(material)
  	w.extendGlass(true)
  	procDwmSetWindowAttribute.Call(w.hwnd, dwmwaSystemBackdropType, uintptr(unsafe.Pointer(&backdrop)), 4)

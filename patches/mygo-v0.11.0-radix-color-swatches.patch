@@ -1,7 +1,8 @@
 diff --git a/ui/colorpicker.go b/ui/colorpicker.go
+index d9d1287..d878a44 100644
 --- a/ui/colorpicker.go
 +++ b/ui/colorpicker.go
-@@ -84,9 +84,10 @@
+@@ -84,9 +84,10 @@ var swatches = []struct {
  	name  string
  	color Color
  }{

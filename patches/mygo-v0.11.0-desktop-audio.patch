@@ -841,10 +841,10 @@ index fd75277..2f7d9eb 100644
  	return nil
  }
 diff --git a/audio/output_darwin.go b/audio/output_darwin.go
-index 3f793e8..e5a643c 100644
+index 72b16a1..0beec63 100644
 --- a/audio/output_darwin.go
 +++ b/audio/output_darwin.go
-@@ -50,6 +50,7 @@ var (
+@@ -52,6 +52,7 @@ var (
  	audioQueueStart          func(q uintptr, at uintptr) int32
  	audioQueueStop           func(q uintptr, immediate bool) int32
  	audioQueueDispose        func(q uintptr, immediate bool) int32
@@ -852,7 +852,7 @@ index 3f793e8..e5a643c 100644
  	dispatchSemaphoreCreate  func(value int) uintptr
  	dispatchRelease          func(obj uintptr)
  
-@@ -73,6 +74,7 @@ func loadAudioToolbox() error {
+@@ -75,6 +76,7 @@ func loadAudioToolbox() error {
  		purego.RegisterLibFunc(&audioQueueStart, lib, "AudioQueueStart")
  		purego.RegisterLibFunc(&audioQueueStop, lib, "AudioQueueStop")
  		purego.RegisterLibFunc(&audioQueueDispose, lib, "AudioQueueDispose")
@@ -860,7 +860,7 @@ index 3f793e8..e5a643c 100644
  		purego.RegisterLibFunc(&dispatchSemaphoreCreate, purego.RTLD_DEFAULT, "dispatch_semaphore_create")
  		purego.RegisterLibFunc(&dispatchRelease, purego.RTLD_DEFAULT, "dispatch_release")
  		audioQueueEnqueueBuffer = cFunc(lib, "AudioQueueEnqueueBuffer")
-@@ -98,12 +100,12 @@ type aqDevice struct {
+@@ -100,12 +102,12 @@ type aqDevice struct {
  	c       cCaller
  }
  
@@ -875,7 +875,7 @@ index 3f793e8..e5a643c 100644
  		formatID:         kAudioFormatLinearPCM,
  		formatFlags:      kAudioFormatFlagIsFloat,
  		bytesPerPacket:   channels * 4,
-@@ -112,7 +114,7 @@ func openDevice(ahead time.Duration) (device, int, error) {
+@@ -114,7 +116,7 @@ func openDevice(ahead time.Duration) (device, int, error) {
  		channelsPerFrame: channels,
  		bitsPerChannel:   32,
  	}
@@ -884,7 +884,7 @@ index 3f793e8..e5a643c 100644
  	// Fails only for a negative value.
  	d := &aqDevice{sema: dispatchSemaphoreCreate(0), bufs: make([]*audioQueueBuffer, n)}
  	if st := audioQueueNewOutput(&desc, dispatchSemaphoreSignal, d.sema, 0, 0, 0, &d.q); st != 0 {
-@@ -165,3 +167,39 @@ func (d *aqDevice) close() {
+@@ -167,3 +169,39 @@ func (d *aqDevice) close() {
  	// Never below its initial value, which dispatch_release requires.
  	dispatchRelease(d.sema)
  }
@@ -1002,7 +1002,7 @@ index 8b911dc..8cb4694 100644
  		// Asks the owed ones answer first.
  		cancel := min(jsOwed, more)
 diff --git a/audio/output_linux.go b/audio/output_linux.go
-index 4061715..5131557 100644
+index aa6517e..676333c 100644
 --- a/audio/output_linux.go
 +++ b/audio/output_linux.go
 @@ -19,8 +19,6 @@ import (
@@ -1178,7 +1178,7 @@ index 4061715..5131557 100644
 +	return sndPcmSetParams(pcm, sndPcmFormatFloatLE, sndPcmAccessRWInterleaved, channels, uint32(rate), 1, uint32(ahead.Microseconds()))
 +}
 diff --git a/audio/output_other.go b/audio/output_other.go
-index 708404e..2a1b9e9 100644
+index ef885ac..4bb66ec 100644
 --- a/audio/output_other.go
 +++ b/audio/output_other.go
 @@ -4,4 +4,4 @@ package audio
