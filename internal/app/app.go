@@ -338,6 +338,7 @@ func Run() error {
 	mygo.Theme.SetGTKCSS(linuxWindowButtonsCSS)
 	moveOldData()
 	useInstallData()
+	useUpdateMirrors()
 	a := &app{
 		playlists: map[int64]*qqmusic.Playlist{},
 		loadingPl: map[int64]bool{},
