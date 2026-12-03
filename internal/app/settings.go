@@ -80,13 +80,13 @@ func moveDir(old, dir string) {
 }
 
 // installDataDir is the folder beside the executable that keeps the user
-// data, so that it stays with the installed app.
+// data, so that it stays with the installed app or the portable copy.
 const installDataDir = "data"
 
 // useInstallData keeps the user data beside the executable, where the
-// installer puts the app, instead of the system's per-user config
-// directory. It must run after moveOldData, and before anything reads the
-// data.
+// installer puts the app and a portable copy runs from, instead of the
+// system's per-user config directory. It must run after moveOldData, and
+// before anything reads the data.
 func useInstallData() {
 	if runtime.GOOS == "darwin" || mygo.IsDev() {
 		// A macOS bundle is signed and must not change, and under mygo dev
@@ -103,14 +103,12 @@ func useInstallData() {
 	useDataBeside(filepath.Dir(exe))
 }
 
-// useDataBeside keeps the user data in installDir/data when that is an
-// installed app, moving what the default directory holds there once. A
-// folder that is not installed, as a build's output or a copy, keeps the
-// default: a rebuild or an update replaces it whole, data and all.
+// useDataBeside keeps the user data in installDir/data, beside the
+// executable, whenever that folder can be written: an installed app and a
+// portable copy alike then keep their settings across restarts, and a
+// portable copy carries them with it. A read-only folder, as an app put in
+// Program Files, keeps the default per-user directory.
 func useDataBeside(installDir string) {
-	if _, err := os.Stat(filepath.Join(installDir, "Uninstall.exe")); err != nil {
-		return
-	}
 	target := filepath.Join(installDir, installDataDir)
 	if err := os.MkdirAll(target, 0o700); err != nil {
 		return

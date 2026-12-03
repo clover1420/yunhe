@@ -37,6 +37,22 @@ type Deps struct {
 	LikeProgram   func(id int64, like bool) error
 	ProgramsLiked func(ids []int64) (map[int64]bool, error)
 
+	// NetEase's account and likes, and the local library the app keeps.
+	NeteaseProfile func() *qqmusic.Profile
+	LikeNetease    func(id int64, like bool) error
+	LocalSet       func(tr *qqmusic.Track, like bool)
+	// SetPlatformLiked keeps the platform's own like map in step, so that
+	// rebuilding the hearts from it does not undo the click.
+	SetPlatformLiked func(tr *qqmusic.Track, like bool)
+	LocalItems       func(m *ui.Menu, tr *qqmusic.Track)
+	// LocalOnly reports a song liked only here, which the platform has not
+	// been asked about, so it has nothing to unlike.
+	LocalOnly     func(tr *qqmusic.Track) bool
+	MarkLocalOnly func(tr *qqmusic.Track, localOnly bool)
+	// InLocal reports that the hearts shown belong to a local library page,
+	// where unliking takes the song out of the local likes alone.
+	InLocal func() bool
+
 	OpenLogin     func()
 	ShowMain      func()
 	AfterSongLike func()
@@ -49,15 +65,15 @@ type Deps struct {
 }
 
 // Toggle likes a song or an episode, or unlikes it, at once in the app and
-// then with NetEase, which may refuse: the heart goes back then. Signed out,
-// it asks the listener to sign in.
+// then with its platform, which may refuse: the heart goes back then. Songs
+// also go to the local library; signed out of a platform, that is all.
 func Toggle(d Deps, tr *qqmusic.Track) {
-	if d.Profile() == nil {
-		d.ShowMain()
-		d.OpenLogin()
-		return
-	}
 	if tr.ProgramID != 0 {
+		if d.Profile() == nil {
+			d.ShowMain()
+			d.OpenLogin()
+			return
+		}
 		toggleProgram(d, tr.ProgramID)
 		return
 	}
@@ -67,19 +83,88 @@ func Toggle(d Deps, tr *qqmusic.Track) {
 	if *d.LikeGen == nil {
 		*d.LikeGen = map[int64]int{}
 	}
-	uid := d.Profile().UserID
+	signed, uid := false, int64(0)
+	if tr.Netease() {
+		if d.NeteaseProfile != nil {
+			if p := d.NeteaseProfile(); p != nil {
+				signed, uid = true, p.UserID
+			}
+		}
+	} else if p := d.Profile(); p != nil {
+		signed, uid = true, p.UserID
+	}
 	id, like := tr.ID, !(*d.Liked)[tr.ID]
+	wasLocalOnly := d.LocalOnly != nil && d.LocalOnly(tr)
 	gen := (*d.LikeGen)[id] + 1
 	(*d.LikeGen)[id] = gen
+	// On a local page, unliking takes the song out of the local likes
+	// alone: the platform's like stays as it is.
+	if !like && d.InLocal != nil && d.InLocal() {
+		setLiked(d, id, false)
+		if d.LocalSet != nil {
+			d.LocalSet(tr, false)
+		}
+		*d.Toast = "已从本地喜欢中移除"
+		return
+	}
 	setLiked(d, id, like)
+	if d.SetPlatformLiked != nil {
+		d.SetPlatformLiked(tr, like)
+	}
+	if d.LocalSet != nil {
+		d.LocalSet(tr, like)
+	}
+	if !signed {
+		if d.MarkLocalOnly != nil {
+			d.MarkLocalOnly(tr, like)
+		}
+		if like {
+			*d.Toast = "已添加到本地喜欢，登录后同步云端"
+		} else {
+			*d.Toast = "已取消喜欢"
+		}
+		return
+	}
+	// A song liked only on this device is no song the platform can unlike.
+	if !like && wasLocalOnly {
+		if d.MarkLocalOnly != nil {
+			d.MarkLocalOnly(tr, false)
+		}
+		*d.Toast = "已取消喜欢"
+		return
+	}
+	if d.MarkLocalOnly != nil {
+		d.MarkLocalOnly(tr, false)
+	}
 	go func() {
-		err := d.LikeSong(id, like)
+		var err error
+		if tr.Netease() {
+			err = d.LikeNetease(tr.NeteaseID(), like)
+		} else {
+			err = d.LikeSong(id, like)
+		}
 		d.Post(func() {
-			if d.Profile() == nil || d.Profile().UserID != uid || (*d.LikeGen)[id] != gen {
+			if (*d.LikeGen)[id] != gen {
+				return
+			}
+			if tr.Netease() {
+				if d.NeteaseProfile == nil {
+					return
+				}
+				if p := d.NeteaseProfile(); p == nil || p.UserID != uid {
+					return
+				}
+			} else if p := d.Profile(); p == nil || p.UserID != uid {
 				return
 			}
 			if err != nil {
 				setLiked(d, id, !like)
+				if d.SetPlatformLiked != nil {
+					d.SetPlatformLiked(tr, !like)
+				}
+				if d.LocalSet != nil {
+					d.LocalSet(tr, !like)
+				}
 				*d.Toast = "操作失败，请稍后再试"
 				return
 			}
@@ -130,15 +215,23 @@ func LikeCurrent(d Deps) {
 	}
 	Toggle(d, tr)
 	switch {
-	case d.Profile() == nil:
-		return // asked to sign in
 	case !IsLiked(d, tr):
 		*d.Toast = "已取消喜欢"
 	case tr.ProgramID != 0:
 		*d.Toast = "已喜欢这期节目"
+	case !signedInFor(d, tr):
+		*d.Toast = "已添加到本地喜欢"
 	default:
 		*d.Toast = "已添加到我喜欢的音乐"
 	}
+}
+
+// signedInFor reports whether the listener is signed in to tr's platform.
+func signedInFor(d Deps, tr *qqmusic.Track) bool {
+	if tr.Netease() {
+		return d.NeteaseProfile != nil && d.NeteaseProfile() != nil
+	}
+	return d.Profile() != nil
 }
 
 func setLiked(d Deps, id int64, like bool) {
@@ -229,7 +322,7 @@ func button(c *ui.Context, d Deps, tr *qqmusic.Track, size float32, color ui.Col
 		icon = appui.IconHeartNotch
 	}
 	if liked {
-		icon, color, label = appui.IconHeartFill, theme.Accent(d.Palette.Dark, 9), "取消喜欢"
+		icon, color, label = appui.IconHeartFill, likedColor(d, tr), "取消喜欢"
 		if notched {
 			icon = appui.IconHeartNotchFill
 		}
@@ -242,11 +335,9 @@ func button(c *ui.Context, d Deps, tr *qqmusic.Track, size float32, color ui.Col
 	b.Scale(scale, scale)
 	burst := ui.Local(wrap, "burst", func() time.Time { return time.Time{} })
 	if b.Clicked() {
-		switch {
-		case d.Profile() == nil:
-		case liked:
+		if liked {
 			b.Jump("pop", 0.8)
-		default:
+		} else {
 			b.Jump("pop", 0.2)
 			*burst = c.Now()
 		}
@@ -261,6 +352,11 @@ func button(c *ui.Context, d Deps, tr *qqmusic.Track, size float32, color ui.Col
 		})
 	}
 	return wrap
+}
+
+// likedColor is the filled heart's color, the same for both platforms.
+func likedColor(d Deps, tr *qqmusic.Track) ui.Color {
+	return theme.Accent(d.Palette.Dark, 9)
 }
 
 // burstColors are the confetti's colors, around the heart's red.

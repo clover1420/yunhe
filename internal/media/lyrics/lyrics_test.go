@@ -78,6 +78,25 @@ func TestSpreadWords(t *testing.T) {
 	}
 }
 
+// NetEase's line-timed lyrics still fill word by word, at the line's pace.
+func TestEstimateWords(t *testing.T) {
+	lines := Build("[00:01]晴天\n[00:05]故事的小黄花", "", "")
+	if lines[0].Timed {
+		t.Fatal("LRC lines are not word-timed before they are estimated")
+	}
+	EstimateWords(lines)
+	for i, l := range lines {
+		if !l.Timed || len(l.Words) == 0 {
+			t.Fatalf("line %d not estimated: %+v", i, l)
+		}
+	}
+	real := Build("", "", "[1000,2000](1000,1000,0)一(2000,1000,0)二")
+	EstimateWords(real)
+	if real[0].Words[0].Start != time.Second {
+		t.Fatalf("real word times changed: %+v", real[0].Words)
+	}
+}
+
 func TestQuiets(t *testing.T) {
 	s := time.Second
 	lines := []Line{

@@ -18,8 +18,43 @@ import (
 	"lilt/internal/media/qqmusic"
 )
 
-func TestLikeFromPlayerBar(t *testing.T) {
+// Unliking a song keeps it unliked across the lists: the platform's own
+// like map and the rule that rebuilds the hearts from it both let go, and
+// liking it again reaches the platform.
+func TestUnlikeKeepsAcrossLists(t *testing.T) {
 	calls := make(chan bool, 4)
+	likeSong = func(id int64, like bool) error { calls <- like; return nil }
+	defer func() { likeSong = qqmusic.Like }()
+
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.profile = &qqmusic.Profile{UserID: 1}
+	a.likedQQ = map[int64]bool{7: true}
+	a.liked = map[int64]bool{7: true}
+	a.likeGen = map[int64]int{}
+	tr := qqmusic.Track{ID: 7, Name: "宝船", Duration: 200000}
+
+	a.toggleLike(&tr)
+	if a.liked[7] {
+		t.Fatal("the heart came back after unliking")
+	}
+	if like := <-calls; like {
+		t.Error("asked to like")
+	}
+	if a.likedQQ[7] {
+		t.Fatal("the platform's map still likes the song")
+	}
+
+	a.toggleLike(&tr)
+	if !a.liked[7] {
+		t.Fatal("the song could not be liked again")
+	}
+	if like := <-calls; !like {
+		t.Error("asked to unlike")
+	}
+}
+
+func TestLikeFromPlayerBar(t *testing.T) {	calls := make(chan bool, 4)
 	likeSong = func(id int64, like bool) error { calls <- like; return nil }
 	defer func() { likeSong = qqmusic.Like }()
 

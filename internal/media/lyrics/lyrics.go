@@ -172,6 +172,18 @@ func Build(lrc, translation, wordTimed string) []Line {
 	return lines
 }
 
+// EstimateWords marks lines whose word times were estimated from the line's
+// own times as word-timed, so they still fill word by word: NetEase serves
+// most songs with line-timed lyrics only, and the stage would otherwise show
+// them without the word-by-word sweep QQ Music's lyrics have.
+func EstimateWords(lines []Line) {
+	for i := range lines {
+		if !lines[i].Timed && len(lines[i].Words) > 0 {
+			lines[i].Timed = true
+		}
+	}
+}
+
 // IsInstrumental recognizes QQ's explicit instrumental placeholder, including
 // when it is still inside the raw LRC. Empty or unavailable lyrics are distinct.
 func IsInstrumental(text string) bool {

@@ -477,8 +477,41 @@ func (a *app) searchDeps() pages.SearchDeps {
 			}
 		},
 		Show: func(r navigation.Route) { a.show(r) },
+		Dual: a.netSearch(a.route),
+		NeteaseInfo: func() pages.SearchInfo {
+			d := a.searches[a.route]
+			if d == nil {
+				return pages.SearchInfo{}
+			}
+			ne := &d.ne
+			return pages.SearchInfo{
+				Songs: ne.songs, Total: ne.total, Len: len(ne.songs),
+				Loaded: ne.page.loaded, Loading: ne.page.loading, More: ne.page.more, Err: ne.page.err,
+			}
+		},
+		NeteaseMore: func() {
+			if d := a.searches[a.route]; d != nil {
+				a.moreNetease(a.route, d)
+			}
+		},
+		NeteaseTracks: func(c *ui.Context, songs []qqmusic.Track, header, foot func(*ui.Context)) {
+			d := a.listDeps()
+			w, _ := c.Size()
+			d.Width = (w - sidebarWidth) / 2
+			pages.TrackRows(c, d, neteaseSearchColumn{a.route}, &a.pageState().neteaseTracks, songs, true, header, foot)
+		},
+		NeteaseFoot: func(c *ui.Context, more func()) {
+			if d := a.searches[a.route]; d != nil {
+				a.pageFoot(c, &d.ne.page, more)
+			}
+		},
 		Tracks: func(c *ui.Context, songs []qqmusic.Track, header, foot func(*ui.Context)) {
-			a.trackRows(c, songs, true, header, foot)
+			d := a.listDeps()
+			if a.netSearch(a.route) {
+				w, _ := c.Size()
+				d.Width = (w - sidebarWidth) / 2
+			}
+			pages.TrackRows(c, d, a.route, &a.pageState().tracks, songs, true, header, foot)
 		},
 		ScrollPage:     a.scrollPage,
 		ScrollPageRows: a.scrollPageRows,

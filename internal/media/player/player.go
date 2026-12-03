@@ -5,6 +5,7 @@ import (
 	"errors"
 	"math"
 	"math/rand/v2"
+	"runtime/debug"
 	"slices"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/egoist/mygo/audio"
 
 	"lilt/internal/media/lyrics"
+	"lilt/internal/media/netease"
 	"lilt/internal/media/qqmusic"
 )
 
@@ -747,7 +749,8 @@ func (p *Player) stop() {
 		p.cancelLoad = nil
 	}
 	p.loading = false
-	if st := p.stream; st != nil {
+	st := p.stream
+	if st != nil {
 		if dl, _ := st.source(); dl != nil {
 			dl.abort()
 		}
@@ -756,11 +759,39 @@ func (p *Player) stop() {
 		// Paused first, it fades out over a few milliseconds, rather than
 		// stopping with a click.
 		out.Pause()
-		time.AfterFunc(100*time.Millisecond, out.Close)
+		time.AfterFunc(100*time.Millisecond, func() {
+			out.Close()
+			if st != nil {
+				st.Close()
+			}
+			releaseAudioMemory()
+		})
+	} else {
+		if st != nil {
+			st.Close()
+		}
+		releaseAudioMemory()
 	}
 	p.out, p.stream, p.info = nil, nil, nil
 	p.seeking = false
 	p.fade.attach(nil, 1)
+}
+
+// freeAudio lets one release of the audio's memory wait at a time.
+var freeAudio = make(chan struct{}, 1)
+
+// releaseAudioMemory returns the pages decoded audio took to the system once
+// a song ends, rather than keeping them as the heap's high-water mark.
+func releaseAudioMemory() {
+	select {
+	case freeAudio <- struct{}{}:
+		go func() {
+			time.Sleep(200 * time.Millisecond)
+			<-freeAudio
+			debug.FreeOSMemory()
+		}()
+	default:
+	}
 }
 
 // load plays the track at order[at], skipping those that cannot play.
@@ -790,7 +821,7 @@ func (p *Player) loadSkipping(at, skipped int, play bool, from time.Duration) {
 	p.refill()
 
 	cache := p.Cache
-	coverURL := qqmusic.Sized(t.Album.PicURL, 600)
+	coverURL := sizedCover(&t, 600)
 	if coverURL != "" {
 		go func() {
 			var cover []byte
@@ -827,6 +858,11 @@ func (p *Player) loadSkipping(at, skipped int, play bool, from time.Duration) {
 		var lines []lyrics.Line
 		if err == nil {
 			lines = lyrics.Build(lrc, trans, timed)
+			if t.ID < 0 {
+				// Most NetEase songs have line-timed lyrics only: let their
+				// lines still fill word by word, at the line's pace.
+				lyrics.EstimateWords(lines)
+			}
 		}
 		instrumental := err == nil && len(lines) == 0 && lyrics.IsInstrumental(lrc)
 		p.post(func() {
@@ -983,10 +1019,46 @@ func openTrack(ctx context.Context, cache *Cache, t qqmusic.Track, level string,
 
 var (
 	fetchCover   = qqmusic.Fetch
-	songLyrics   = qqmusic.Lyrics
-	songLoudness = qqmusic.SongLoudness
-	songURL      = qqmusic.SongURLContext
+	songLyrics   = resolveLyrics
+	songLoudness = resolveLoudness
+	songURL      = resolveSongURL
 )
+
+// resolveSongURL serves QQ Music and NetEase by the sign of the track ID.
+func resolveSongURL(ctx context.Context, id int64, level string) (*qqmusic.Stream, error) {
+	if id < 0 {
+		stream, err := netease.SongURLContext(ctx, -id, level)
+		if err != nil {
+			return nil, err
+		}
+		return netease.ToStream(stream), nil
+	}
+	return qqmusic.SongURLContext(ctx, id, level)
+}
+
+func resolveLyrics(id int64) (lrc, translation, timed string, err error) {
+	if id < 0 {
+		return netease.Lyrics(-id)
+	}
+	return qqmusic.Lyrics(id)
+}
+
+// resolveLoudness leaves NetEase streams at their own gain: it publishes no
+// measured loudness.
+func resolveLoudness(t qqmusic.Track) (qqmusic.Loudness, error) {
+	if t.Netease() {
+		return qqmusic.Loudness{}, errors.New("player: NetEase publishes no loudness")
+	}
+	return qqmusic.SongLoudness(t)
+}
+
+// sizedCover asks each platform for a cover large enough for the player.
+func sizedCover(t *qqmusic.Track, n int) string {
+	if t.Netease() {
+		return netease.Sized(t.Album.PicURL, n)
+	}
+	return qqmusic.Sized(t.Album.PicURL, n)
+}
 
 func withLoudness(info *qqmusic.Stream, v qqmusic.Loudness) *qqmusic.Stream {
 	// Downloads keep their own metadata on completion; do not mutate the

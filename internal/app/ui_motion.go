@@ -31,7 +31,7 @@ func lerp(a, b, t float32) float32 { return a + (b-a)*t }
 // them.
 func pageLevel(r route) int {
 	switch r.Page {
-	case pagePlaylist, pageArtist, pageAlbum, pageUser, pagePodcast, pageSongShelf:
+	case pagePlaylist, pageArtist, pageAlbum, pageUser, pagePodcast, pageSongShelf, pageLocalPlaylist:
 		return 1
 	}
 	return 0

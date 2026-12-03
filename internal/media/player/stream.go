@@ -79,6 +79,12 @@ const maxPrealloc = 32 << 20
 
 func prealloc(size int64) int64 { return min(size, maxPrealloc) }
 
+// maxMemoryDownload is the most a song may take in memory: past it, its
+// download stops, rather than growing until the memory runs out.
+const maxMemoryDownload = 256 << 20
+
+var errTooLargeForMemory = errors.New("the song is too large to keep in memory")
+
 // downloaded returns a download that has all of b in already.
 func downloaded(b []byte) *download {
 	d := &download{data: b, n: int64(len(b)), size: int64(len(b)), done: true, cancel: func() {}, users: 1}
@@ -124,7 +130,10 @@ func (d *download) run(ctx context.Context, url string) {
 	for {
 		n, err := res.Body.Read(buf)
 		if n > 0 {
-			d.write(buf[:n])
+			if werr := d.write(buf[:n]); werr != nil {
+				finish(werr)
+				return
+			}
 		}
 		if err == io.EOF {
 			// Whole if as long as promised: the cache's.
@@ -146,28 +155,43 @@ func (d *download) run(ctx context.Context, url string) {
 	}
 }
 
-// write adds b to what is in. Only run writes, so it reads the file and
-// what is in without the lock, which guards them from readers.
-func (d *download) write(b []byte) {
+// write adds b to what is in, and says whether it fits. Only run writes, so
+// it reads the file and what is in without the lock, which guards them from
+// readers.
+func (d *download) write(b []byte) error {
 	if d.file != nil {
 		if _, err := d.file.Write(b); err != nil {
-			d.toMemory()
+			if !d.toMemory() {
+				return errTooLargeForMemory
+			}
 		}
 	}
 	d.mu.Lock()
 	if d.file == nil {
+		if d.n+int64(len(b)) > maxMemoryDownload {
+			d.mu.Unlock()
+			return errTooLargeForMemory
+		}
 		d.data = append(d.data, b...)
 	}
 	d.n += int64(len(b))
 	d.cond.Broadcast()
 	d.mu.Unlock()
+	return nil
 }
 
 // toMemory moves the song into memory from a file that takes no more, as
-// on a full disk: it plays on, but is not kept.
-func (d *download) toMemory() {
+// on a full disk: it plays on, but is not kept. It says whether the song
+// fits there.
+func (d *download) toMemory() bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if d.n > maxMemoryDownload {
+		d.file.Close()
+		os.Remove(d.part)
+		d.file, d.part = nil, ""
+		return false
+	}
 	d.data = make([]byte, d.n, max(prealloc(d.size), d.n))
 	got, _ := d.file.ReadAt(d.data, 0)
 	d.data = d.data[:got]
@@ -175,6 +199,7 @@ func (d *download) toMemory() {
 	d.file.Close()
 	os.Remove(d.part)
 	d.file, d.part = nil, ""
+	return true
 }
 
 // hand gives the song, all in, to the cache, and reads it from where it

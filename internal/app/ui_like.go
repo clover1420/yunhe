@@ -156,10 +156,16 @@ func (a *app) loadLiked(uid int64) {
 			if err != nil || a.profile == nil || a.profile.UserID != uid {
 				return
 			}
-			a.liked = make(map[int64]bool, len(ids))
+			liked := make(map[int64]bool, len(ids))
 			for _, id := range ids {
-				a.liked[id] = true
+				liked[id] = true
+				delete(a.localOnly, id)
 			}
+			a.likedQQ = liked
+			a.rebuildLiked()
 		})
 	}()
 }
+
+
+

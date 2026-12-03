@@ -5,6 +5,7 @@ import (
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 
+	"lilt/internal/media/netease"
 	"lilt/internal/media/qqmusic"
 	"lilt/internal/ui/base/theme"
 	"lilt/internal/ui/features/likes"
@@ -46,18 +47,53 @@ func (a *app) likesDeps() likes.Deps {
 		ProgramsLiked: func(ids []int64) (map[int64]bool, error) {
 			return programsLiked(ids)
 		},
-		OpenLogin: a.openLogin,
-		ShowMain:  a.showMain,
+		NeteaseProfile: func() *qqmusic.Profile { return a.neProfile },
+		InLocal: func() bool {
+			return a.route.Page == pageLocalLiked || a.route.Page == pageLocalPlaylist
+		},
+		LikeNetease:    func(id int64, like bool) error { return netease.Like(id, like) },
+		LocalSet:       a.setLocalLiked,
+		SetPlatformLiked: func(tr *qqmusic.Track, like bool) {
+			// Keep the platform's map in step: the local library's write
+			// rebuilds the hearts from it.
+			if tr.Netease() {
+				if a.likedNE == nil {
+					a.likedNE = map[int64]bool{}
+				}
+				if like {
+					a.likedNE[tr.ID] = true
+				} else {
+					delete(a.likedNE, tr.ID)
+				}
+				return
+			}
+			if a.likedQQ == nil {
+				a.likedQQ = map[int64]bool{}
+			}
+			if like {
+				a.likedQQ[tr.ID] = true
+			} else {
+				delete(a.likedQQ, tr.ID)
+			}
+		},
+		LocalItems:    a.localSongItems,
+		LocalOnly:      func(tr *qqmusic.Track) bool { return a.localOnly[tr.ID] },
+		MarkLocalOnly:  a.markLocalOnly,
+		OpenLogin:      a.openLogin,
+		ShowMain:       a.showMain,
 		AfterSongLike: func() {
-			// The liked songs' playlist changed: load it anew when shown.
-			for _, pl := range a.mine {
-				if pl.SpecialType == 5 {
-					a.invalidatePlaylist(pl.ID)
-					// Its first song may have changed: ask the sidebar's
-					// cover for it again.
-					delete(a.likedCoverAsked, pl.ID)
-					if a.route.Page == pagePlaylist && a.route.ID == pl.ID {
-						a.loadPlaylist(pl.ID, false)
+			// The liked songs' playlist changed: load it anew when shown,
+			// on QQ Music and on NetEase alike.
+			for _, lists := range [][]qqmusic.Playlist{a.mine, a.neMine} {
+				for _, pl := range lists {
+					if pl.SpecialType == 5 {
+						a.invalidatePlaylist(pl.ID)
+						// Its first song may have changed: ask the sidebar's
+						// cover for it again.
+						delete(a.likedCoverAsked, pl.ID)
+						if a.route.Page == pagePlaylist && a.route.ID == pl.ID {
+							a.loadPlaylist(pl.ID, false)
+						}
 					}
 				}
 			}
@@ -122,8 +158,8 @@ func (a *app) badgedLike(c *ui.Context, tr *qqmusic.Track, size float32, color u
 	return wrap
 }
 
-// songFavCount returns how many listeners like a song as QQ shows it, asking
-// about each song once.
+// songFavCount returns how many listeners like a song, as its platform
+// shows it, asking about each song once: QQ Music's count or NetEase's.
 func (a *app) songFavCount(tr *qqmusic.Track) string {
 	if tr == nil || tr.ID == 0 {
 		return ""
@@ -134,19 +170,27 @@ func (a *app) songFavCount(tr *qqmusic.Track) string {
 	if !a.favAsked[tr.ID] {
 		a.favAsked[tr.ID] = true
 		id := tr.ID
+		ne := tr.Netease()
 		go func() {
-			counts, err := songFavDisplays([]int64{id})
-			if err != nil {
+			count := ""
+			if ne {
+				count, _ = netease.SongLikedCount(-id)
+			} else {
+				counts, err := songFavDisplays([]int64{id})
+				if err != nil {
+					return
+				}
+				count = counts[id]
+			}
+			if count == "" {
 				return
 			}
 			a.post(func() {
 				if a.favCounts == nil {
 					a.favCounts = map[int64]string{}
 				}
-				if count := counts[id]; count != "" {
-					a.favCounts[id] = count
-					a.redraw()
-				}
+				a.favCounts[id] = count
+				a.redraw()
 			})
 		}()
 	}

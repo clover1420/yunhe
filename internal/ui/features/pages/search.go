@@ -52,6 +52,13 @@ type SearchDeps struct {
 	More func()
 	Show func(navigation.Route)
 
+	// Dual shows a second column of NetEase's songs beside QQ's.
+	Dual          bool
+	NeteaseInfo   func() SearchInfo
+	NeteaseMore   func()
+	NeteaseTracks func(*ui.Context, []qqmusic.Track, func(*ui.Context), func(*ui.Context))
+	NeteaseFoot   func(*ui.Context, func())
+
 	Tracks         func(*ui.Context, []qqmusic.Track, func(*ui.Context), func(*ui.Context))
 	ScrollPage     func(*ui.Context, func())
 	ScrollPageRows func(*ui.Context, func(bool, *hoverfx.Target))
@@ -76,6 +83,10 @@ func SearchPage(c *ui.Context, d SearchDeps) {
 		if info.Loaded && info.Len == 0 {
 			d.Empty(c, "没有找到相关结果")
 		}
+	}
+	if r.Kind == qqmusic.SearchSongs && d.Dual && d.NeteaseTracks != nil {
+		searchPageDual(c, d, info)
+		return
 	}
 	if r.Kind == qqmusic.SearchSongs || r.Kind == SearchMine {
 		if !info.Loaded && info.Loading {
@@ -119,6 +130,65 @@ func SearchPage(c *ui.Context, d SearchDeps) {
 	} else {
 		d.ScrollPage(c, func() { body(true, nil) })
 	}
+}
+
+// searchPageDual shows QQ Music's songs and NetEase's side by side, each
+// scrolling and paging on its own.
+func searchPageDual(c *ui.Context, d SearchDeps, qq SearchInfo) {
+	ne := SearchInfo{}
+	if d.NeteaseInfo != nil {
+		ne = d.NeteaseInfo()
+	}
+	searchHeader(c, d, qq)
+	qqHeader := func(c *ui.Context) {
+		searchColumnHeader(c, d.Palette, "QQ 音乐", qq.Total, qq.Loaded)
+	}
+	neHeader := func(c *ui.Context) {
+		searchColumnHeader(c, d.Palette, "网易云音乐", ne.Total, ne.Loaded)
+	}
+	qqFoot := func(c *ui.Context) {
+		d.PageFoot(c, d.More)
+		if qq.Loaded && qq.Len == 0 {
+			d.Empty(c, "没有找到相关结果")
+		}
+	}
+	neFoot := func(c *ui.Context) {
+		if d.NeteaseFoot != nil {
+			d.NeteaseFoot(c, d.NeteaseMore)
+		}
+		if ne.Loaded && ne.Len == 0 && ne.Err == "" {
+			d.Empty(c, "网易云音乐没有找到相关结果")
+		}
+	}
+	if !qq.Loaded && qq.Loading {
+		d.Skeleton(c, func(*ui.Context) {})
+		return
+	}
+	ui.Box(c).Absolute().Fill().Children(func() {
+		// A column of a known height: the lists scroll within it, rather than
+		// taking the height of their rows.
+		ui.Column(c).Fill().Children(func() {
+			searchHeader(c, d, qq)
+			ui.Row(c).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
+				ui.Column(c.Key("qq-column")).Grow(1).Basis(0).MinWidth(0).Children(func() {
+					d.Tracks(c, qq.Songs, qqHeader, qqFoot)
+				})
+				ui.Column(c.Key("netease-column")).Grow(1).Basis(0).MinWidth(0).Children(func() {
+					d.NeteaseTracks(c, ne.Songs, neHeader, neFoot)
+				})
+			})
+		})
+	})
+}
+
+// searchColumnHeader names a column and how many songs its search found.
+func searchColumnHeader(c *ui.Context, p theme.Palette, label string, n int, loaded bool) {
+	ui.Row(c).Gap(8).AlignItems(ui.Center).Padding(0, Pad-12, 10, Pad-12).Children(func() {
+		ui.Text(c, label).FontSize(14).FontWeight(600).TextColor(p.Text)
+		if loaded {
+			ui.Textf(c, "%d 首", n).FontSize(12).TextColor(p.Faint)
+		}
+	})
 }
 
 // searchHeader is what was searched for, how many it found, and the tabs

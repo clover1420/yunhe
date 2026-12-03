@@ -20,5 +20,14 @@ func (a *app) changed() {
 	if a.notch != nil {
 		a.notch.SetEnabled(a.settings.Notch)
 	}
+	// Toggling NetEase's search column rewrites searches without it, so the
+	// page searched for is looked up again.
+	if a.netSearchOn != a.settings.NeteaseSearch {
+		a.netSearchOn = a.settings.NeteaseSearch
+		a.searches = map[route]*searchData{}
+		if a.route.Page == pageSearch {
+			a.loadSearch(a.route, true)
+		}
+	}
 	a.redraw()
 }

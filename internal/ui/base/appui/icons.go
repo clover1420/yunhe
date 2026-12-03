@@ -56,6 +56,9 @@ var (
 	IconRecent    = StrokeIcon(`<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>`)
 	IconHeart     = StrokeIcon(`<path d="M19 14c1.5-1.5 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .5-4.5 2-1.5-1.5-2.7-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4 3 5.5l7 7z"/>`)
 	IconHeartFill = FillIcon(`<path d="M19 14c1.5-1.5 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .5-4.5 2-1.5-1.5-2.7-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4 3 5.5l7 7z"/>`)
+
+	// IconNoteFill is the note inside a platform's square.
+	IconNoteFill = FillIcon(`<path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/>`)
 	// IconHeartNotch and IconHeartNotchFill are the heart with its upper
 	// right left open for a count: the notch is a circle about (20, 3.6),
 	// r 6.6, the same as the one IconCommentNotch has. The outline ends in

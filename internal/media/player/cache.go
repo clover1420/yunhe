@@ -207,7 +207,7 @@ func (c *Cache) DropCover(url string) {
 
 // LookupLyrics returns cached lyrics for track id, refreshing its LRU timestamp.
 func (c *Cache) LookupLyrics(id int64) (CachedLyrics, bool) {
-	if c == nil || id <= 0 {
+	if c == nil || id == 0 {
 		return CachedLyrics{}, false
 	}
 	path := c.lyricPath(id)
@@ -226,7 +226,7 @@ func (c *Cache) LookupLyrics(id int64) (CachedLyrics, bool) {
 
 // KeepLyrics stores lyrics for track id on disk within the shared cache limit.
 func (c *Cache) KeepLyrics(id int64, lrc, translation, timed string) bool {
-	if c == nil || id <= 0 {
+	if c == nil || id == 0 {
 		return false
 	}
 	b, err := json.Marshal(CachedLyrics{LRC: lrc, Translation: translation, Timed: timed})
@@ -248,7 +248,7 @@ func MarshalPlaylist(pl *qqmusic.Playlist) ([]byte, error) {
 // LookupPlaylist returns a cached playlist detail and its fetch time,
 // refreshing its LRU timestamp on disk.
 func (c *Cache) LookupPlaylist(id int64) (*qqmusic.Playlist, time.Time, bool) {
-	if c == nil || id <= 0 {
+	if c == nil || id == 0 {
 		return nil, time.Time{}, false
 	}
 	path := c.playlistPath(id)
@@ -268,7 +268,7 @@ func (c *Cache) LookupPlaylist(id int64) (*qqmusic.Playlist, time.Time, bool) {
 
 // KeepPlaylist stores a playlist detail snapshot on disk within the shared cache limit.
 func (c *Cache) KeepPlaylist(pl *qqmusic.Playlist) bool {
-	if c == nil || pl == nil || pl.ID <= 0 {
+	if c == nil || pl == nil || pl.ID == 0 {
 		return false
 	}
 	b, err := MarshalPlaylist(pl)
@@ -280,7 +280,7 @@ func (c *Cache) KeepPlaylist(pl *qqmusic.Playlist) bool {
 
 // KeepPlaylistData stores pre-marshaled playlist bytes on disk within the shared cache limit.
 func (c *Cache) KeepPlaylistData(id int64, data []byte) bool {
-	if c == nil || id <= 0 || len(data) == 0 {
+	if c == nil || id == 0 || len(data) == 0 {
 		return false
 	}
 	path, ok := c.writeAsset(c.playlistPath(id), data)
@@ -292,7 +292,7 @@ func (c *Cache) KeepPlaylistData(id int64, data []byte) bool {
 
 // DropPlaylist removes any cached detail for playlist id.
 func (c *Cache) DropPlaylist(id int64) {
-	if c == nil || id <= 0 {
+	if c == nil || id == 0 {
 		return
 	}
 	os.Remove(c.playlistPath(id))

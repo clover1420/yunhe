@@ -316,6 +316,11 @@ func Sized(pic string, n int) string {
 	if pic == "" {
 		return ""
 	}
+	// NetEase serves any size on demand, asked for in its query.
+	if strings.Contains(pic, "music.126.net") {
+		base := strings.SplitN(strings.Replace(pic, "http://", "https://", 1), "?", 2)[0]
+		return fmt.Sprintf("%s?param=%dy%d", base, n, n)
+	}
 	// QQ serves fixed thumbnail sizes; arbitrary UI sizes such as 96 or 600
 	// return 404. Round up to retain detail, capped at the largest supported size.
 	px := 800

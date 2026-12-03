@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
+	"lilt/internal/core/library"
 	"lilt/internal/core/navigation"
 	"lilt/internal/core/session"
 	"lilt/internal/media/player"
@@ -19,28 +20,31 @@ type pageKind = navigation.Page
 type route = navigation.Route
 
 const (
-	pageHome      pageKind = navigation.Home
-	pageDaily              = navigation.Daily
-	pageCharts             = navigation.Charts
-	pagePlaylist           = navigation.Playlist
-	pageSearch             = navigation.Search
-	pageFM                 = navigation.FM
-	pageArtist             = navigation.Artist
-	pageAlbum              = navigation.Album
-	pageUser               = navigation.User
-	pagePodcast            = navigation.Podcast
-	pagePodcasts           = navigation.Podcasts
-	pagePurchased          = navigation.Purchased
-	pageRecent             = navigation.Recent
-	pageSettings           = navigation.Settings
-	pageSongShelf          = navigation.SongShelf
-	pageSquare             = navigation.Square
+	pageHome          pageKind = navigation.Home
+	pageDaily                  = navigation.Daily
+	pageCharts                 = navigation.Charts
+	pagePlaylist               = navigation.Playlist
+	pageSearch                 = navigation.Search
+	pageFM                     = navigation.FM
+	pageArtist                 = navigation.Artist
+	pageAlbum                  = navigation.Album
+	pageUser                   = navigation.User
+	pagePodcast                = navigation.Podcast
+	pagePodcasts               = navigation.Podcasts
+	pagePurchased              = navigation.Purchased
+	pageRecent                 = navigation.Recent
+	pageSettings               = navigation.Settings
+	pageSongShelf              = navigation.SongShelf
+	pageSquare                 = navigation.Square
+	pageLocalLiked             = navigation.LocalLiked
+	pageLocalPlaylist          = navigation.LocalPlaylist
 )
 
 // pageScrollState belongs to one route; MyGo's list and scroll state keep stable identities.
 type pageScrollState struct {
-	tracks listScrollState
-	scroll ui.ScrollState
+	tracks        listScrollState
+	neteaseTracks listScrollState
+	scroll        ui.ScrollState
 }
 
 func (a *app) pageState() *pageScrollState {
@@ -76,24 +80,35 @@ type app struct {
 	splashed bool      // the record has come in, as the app started
 	splashAt time.Time // when it started to
 
-	profile        *qqmusic.Profile
-	mine, saved    []qqmusic.Playlist // the listener's playlists: made, and saved
-	recPlaylists   []qqmusic.Playlist // playlists picked for the listener by the home feed
-	songShelves    *songShelfData
-	shelfPagers    map[*qqmusic.SongShelf]*songShelfPager
-	login          loginState
-	accountRestore accountRestoreState
-	accountOpen    bool           // the dropdown of the account row shows
-	naming         nameDialog     // the name of a playlist asked for
-	deleting       deleteDialog   // whether to delete a playlist, asked
-	liked          map[int64]bool // the songs the listener likes
-	likeGen        map[int64]int
-	favCounts      map[int64]string // how many listeners like a song, as QQ shows it
-	favAsked       map[int64]bool
-	likedAlbums    *likedAlbumData
-	likedScroll    likedScrollState
-	toast          string   // a message to show once
-	picked         pickedUp // the song a login picked up, waiting to play
+	profile                           *qqmusic.Profile
+	neProfile                         *qqmusic.Profile // who is signed in to NetEase
+	neLogin                           neteaseLoginState
+	mine, saved                       []qqmusic.Playlist // the listener's playlists: made, and saved
+	neMine, neSaved                   []qqmusic.Playlist // the same on NetEase, with negative IDs
+	neMineCollapsed, neSavedCollapsed bool
+	recPlaylists                      []qqmusic.Playlist // playlists picked for the listener by the home feed
+	songShelves                       *songShelfData
+	shelfPagers                       map[*qqmusic.SongShelf]*songShelfPager
+	login                             loginState
+	accountRestore                    accountRestoreState
+	accountOpen                       bool           // the dropdown of the account row shows
+	naming                            nameDialog     // the name of a playlist asked for
+	deleting                          deleteDialog   // whether to delete a playlist, asked
+	liked                             map[int64]bool // the songs the listener likes, of every source
+	likedQQ                           map[int64]bool // QQ Music's likes
+	likedNE                           map[int64]bool // NetEase's likes, with their IDs negative
+	localLiked                        map[int64]bool // the local library's likes
+	localOnly                         map[int64]bool // likes the platforms were not asked about
+	local                             library.Data   // the local likes and playlists on this device
+	localCollapsed                    bool           // whether the sidebar hides the local playlists
+	localEdit                         localEditState // the local playlist being named or deleted
+	likeGen                           map[int64]int
+	favCounts                         map[int64]string // how many listeners like a song, as QQ shows it
+	favAsked                          map[int64]bool
+	likedAlbums                       *likedAlbumData
+	likedScroll                       likedScrollState
+	toast                             string   // a message to show once
+	picked                            pickedUp // the song a login picked up, waiting to play
 
 	// The episodes the listener likes, and doesn't, as far as NetEase has
 	// answered, and those asked about: see ui_like.go.
@@ -149,6 +164,7 @@ type app struct {
 	historyScroll ui.ScrollState
 	searches      map[route]*searchData // the results of each search, by its page
 	searched      route                 // the search last shown, which the sidebar goes back to
+	netSearchOn   bool                  // whether searches included NetEase's column
 	suggestions   suggestState          // what the search field's query may be after
 
 	nowPlaying        bool
@@ -358,6 +374,9 @@ func Run() error {
 	mygo.App.SetLanguages(appLanguage)
 	mygo.App.WhenReady(func() {
 		a.settings = loadSettings()
+		a.netSearchOn = a.settings.NeteaseSearch
+		a.loadLocalLibrary()
+		a.restoreNeteaseSession()
 		a.startUpdateChecks()
 		a.settings.ApplyAppearance()
 		a.loadFont()

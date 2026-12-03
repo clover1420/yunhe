@@ -48,15 +48,19 @@ type Deps struct {
 	PutPlaylist       func(*qqmusic.Playlist)
 	SavePlaylist      func(*qqmusic.Playlist)
 	SaveUserPlaylists func()
+	// LoadPlaylists loads the listener's playlists from their platform; nil
+	// means QQ Music's.
+	LoadPlaylists func(uid int64) (made, saved []qqmusic.Playlist, err error)
 }
 
 // NameDialog asks for a playlist's name: a new one's, or one's new name.
 type NameDialog struct {
-	Open   bool
-	Name   string
-	Rename int64          // the playlist renamed, or 0 to make one
-	Add    *qqmusic.Track // the song to add to the playlist made, if any
-	Busy   bool           // NetEase is making the playlist
+	Open    bool
+	Name    string
+	Rename  int64          // the playlist renamed, or 0 to make one
+	Add     *qqmusic.Track // the song to add to the playlist made, if any
+	Netease bool           // the playlist is NetEase's, not QQ Music's
+	Busy    bool           // the platform is making the playlist
 }
 
 // DeleteDialog asks whether to delete an owned playlist or unfavorite a saved one.
@@ -107,7 +111,11 @@ func LoadMine(d Deps, uid int64) {
 				})
 			}
 		}
-		made, saved, err := qqmusic.UserPlaylists(uid)
+		load := qqmusic.UserPlaylists
+		if d.LoadPlaylists != nil {
+			load = d.LoadPlaylists
+		}
+		made, saved, err := load(uid)
 		if err == nil && cache != nil {
 			cache.KeepUserPlaylists(uid, made, saved)
 		}
@@ -119,8 +127,7 @@ func LoadMine(d Deps, uid int64) {
 	}()
 }
 
-// Changed forgets what was loaded of playlist id, which NetEase changed:
-// loaded anew if shown, and the sidebar's covers with it.
+// Changed forgets what was loaded of playlist id, which NetEase changed:// loaded anew if shown, and the sidebar's covers with it.
 func Changed(d Deps, id int64) {
 	d.Invalidate(id)
 	d.ReloadPlaylist(id)

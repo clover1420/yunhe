@@ -22,7 +22,7 @@ func (a *app) artistLinks(c *ui.Context, tr *qqmusic.Track, color, hover ui.Colo
 			switch {
 			case tr.PodcastID != 0:
 				a.link(c.Key(i), ar.Name, color, hover, podcast)
-			case ar.ID != 0:
+			case ar.ID > 0:
 				a.link(c.Key(i), ar.Name, color, hover, route{Page: pageArtist, ID: ar.ID})
 			default:
 				ui.Text(c, ar.Name)
@@ -33,7 +33,7 @@ func (a *app) artistLinks(c *ui.Context, tr *qqmusic.Track, color, hover ui.Colo
 			switch {
 			case tr.PodcastID != 0:
 				a.link(c.Key("album"), tr.Album.Name, color, hover, podcast)
-			case tr.Album.ID != 0:
+			case tr.Album.ID > 0:
 				a.link(c.Key("album"), tr.Album.Name, color, hover, route{Page: pageAlbum, ID: tr.Album.ID})
 			default:
 				ui.Text(c, tr.Album.Name)

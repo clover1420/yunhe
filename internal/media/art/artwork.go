@@ -29,7 +29,7 @@ type Artwork struct {
 	Ready    Needs    // which derived resources have been made
 	Failed   bool
 	Used     time.Time // when it was last asked for
-	Size     int       // the bytes it keeps: its data, and the backdrop's pixels
+	Size     int       // the bytes it keeps: its data, and its pixels
 }
 
 // Needs are the resources a caller asks of a cover. A plain image needs
@@ -56,10 +56,9 @@ type DiskCache interface {
 	DropCover(url string)
 }
 
-// Cache loads covers on goroutines and keeps them, up to artLimit
-// bytes: their pixels on the GPU while they show, and on the CPU only
-// their data, which takes a fraction of the pixels. Its methods run on
-// the main thread; post runs a function there.
+// Cache loads covers on goroutines and keeps them, up to artLimit bytes:
+// their encoded data and the pixels they hold, which the GPU keeps while a
+// cover stays. Its methods run on the main thread; post runs a function there.
 type Cache struct {
 	art map[string]*Artwork
 	// gone are the covers dropped, for as long as something else holds
@@ -77,8 +76,9 @@ type Cache struct {
 	limit   int
 }
 
-// artLimit budgets encoded cover data and backdrop pixels; decoded pixels,
-// GPU textures and covers held outside the cache are not included.
+// artLimit budgets encoded cover data and the decoded pixels kept with it;
+// a 600 DIP cover takes about 1.4 MB of pixels, so only a few dozen of them
+// stay, rather than the hundreds their encoded data alone would allow.
 const artLimit = 64 << 20
 
 // artRetry keeps a transient failure from being requested every frame, without
@@ -289,7 +289,11 @@ func DecodeArt(b []byte, need Needs) (*Artwork, error) {
 	if err != nil {
 		return nil, err
 	}
-	a.BMP, a.Data, a.Size = bmp, b, size+a.Size
+	a.BMP, a.Data = bmp, b
+	w, h := bmp.Size()
+	// Count the pixels with the data: they stay on the GPU as long as the
+	// cover does, even after the CPU copy goes.
+	a.Size += size + w*h*4
 	return a, nil
 }
 

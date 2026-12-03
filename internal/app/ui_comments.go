@@ -1,17 +1,31 @@
 package app
 
 import (
+	"strings"
+
 	"github.com/egoist/mygo/ui"
 
 	"lilt/internal/media/art"
+	"lilt/internal/media/netease"
 	"lilt/internal/media/qqmusic"
 )
 
 // These load a page of a thread's comments, and like a comment or unlike
-// it, with NetEase; tests replace them.
+// it, with the thread's platform; tests replace them.
 var (
-	threadComments = qqmusic.ThreadComments
-	likeComment    = qqmusic.LikeComment
+	threadComments = func(thread string, offset, limit int) (*qqmusic.Comments, error) {
+		if strings.HasPrefix(thread, "R_SO_4_") {
+			page, err := netease.ThreadComments(thread, offset, limit)
+			return netease.ToComments(page), err
+		}
+		return qqmusic.ThreadComments(thread, offset, limit)
+	}
+	likeComment = func(thread string, id int64, like bool) error {
+		if strings.HasPrefix(thread, "R_SO_4_") {
+			return netease.LikeComment(thread, id, like)
+		}
+		return qqmusic.LikeComment(thread, id, like)
+	}
 )
 
 // commentState is the comments of the song or episode Now Playing shows:
@@ -114,11 +128,16 @@ func (f commentFeed) Scroll() *ui.ScrollState   { return &f.a.comments.scroll }
 // then with NetEase, which may refuse: it goes back then. Signed out, it
 // asks the listener to sign in.
 func (a *app) toggleCommentLike(id int64) {
-	if a.profile == nil {
+	cs := &a.comments
+	if strings.HasPrefix(cs.thread, "R_SO_4_") {
+		if a.neProfile == nil {
+			a.openNeteaseLogin()
+			return
+		}
+	} else if a.profile == nil {
 		a.openLogin()
 		return
 	}
-	cs := &a.comments
 	thread, like := cs.thread, true
 	if cm := cs.find(id); cm != nil {
 		like = !cm.Liked

@@ -40,6 +40,9 @@ type ListDeps struct {
 	UnderBottom *bool
 	Bars        *transport.Bar
 	Sidebar     float32
+	// Width is how wide the list's page is, when it shares the window with
+	// another column; zero uses the window's width.
+	Width float32
 
 	Insets      func(*ui.Context) (top, bottom float32)
 	StartMark   func(*ui.Context)
@@ -77,8 +80,13 @@ func TrackRows(c *ui.Context, d ListDeps, key any, state *ListState, tracks []qq
 	var pid int64
 	if d.Route.Page == navigation.Playlist {
 		pid = d.Route.ID
+	} else if d.Route.Page == navigation.LocalPlaylist {
+		pid = -d.Route.ID
 	}
 	w, _ := c.Size()
+	if d.Width > 0 {
+		w = d.Width
+	}
 	// An album's page has no column of the album its songs are on.
 	wide := w-d.Sidebar > 820 && d.Route.Page != navigation.Album
 	top, bottom := d.Insets(c)
@@ -164,6 +172,15 @@ func TrackRows(c *ui.Context, d ListDeps, key any, state *ListState, tracks []qq
 						}
 					})
 					ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+						// The platform's app icon leads the artists: a rounded
+						// square in its color, with its note in the other.
+						bg, fg := ui.Hex("#FDDB00"), ui.Hex("#33C079")
+						if tr.Netease() {
+							bg, fg = ui.Hex("#EA3E3C"), ui.Hex("#ffffff")
+						}
+						ui.Box(c).Size(13, 13).Shrink(0).Radius(3.5).Background(bg).Center().Children(func() {
+							ui.Icon(c, appui.IconNoteFill).Size(9, 9).TextColor(fg)
+						})
 						d.ArtistLinks(c, tr, p.Muted, p.Text).FontSize(12.5).SingleLine().Shrink(1).MinWidth(0)
 						if d.PlayCount != nil {
 							if n := d.PlayCount(tr); n > 0 {
@@ -181,7 +198,7 @@ func TrackRows(c *ui.Context, d ListDeps, key any, state *ListState, tracks []qq
 				if wide {
 					album := ui.RichText(c).Grow(2).Basis(0).MinWidth(0).FontSize(12.5).TextColor(p.Muted).SingleLine()
 					album.Children(func() {
-						if tr.Album.ID == 0 {
+						if tr.Album.ID <= 0 {
 							ui.Text(c, tr.Album.Name)
 						} else {
 							d.Link(c.Key("album"), tr.Album.Name, p.Muted, p.Text, navigation.Route{Page: navigation.Album, ID: tr.Album.ID})

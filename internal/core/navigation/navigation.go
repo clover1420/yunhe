@@ -23,6 +23,8 @@ const (
 	Settings
 	SongShelf
 	Square
+	LocalLiked
+	LocalPlaylist
 )
 
 // Route is the page shown, and what it shows.

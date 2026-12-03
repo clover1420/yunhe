@@ -4,6 +4,7 @@ import (
 	"slices"
 	"time"
 
+	"lilt/internal/media/netease"
 	"lilt/internal/media/player"
 	"lilt/internal/media/qqmusic"
 )
@@ -14,7 +15,20 @@ const (
 	playlistRefreshTTL      = 5 * time.Minute
 )
 
-var playlistDetail = qqmusic.PlaylistDetail
+var playlistDetail = func(id int64) (*qqmusic.Playlist, error) {
+	if id < 0 {
+		p, err := netease.PlaylistDetail(-id)
+		if err != nil {
+			return nil, err
+		}
+		if p == nil {
+			return nil, nil
+		}
+		q := netease.ToPlaylist(*p)
+		return &q, nil
+	}
+	return qqmusic.PlaylistDetail(id)
+}
 
 func (a *app) playlistGen(id int64) (epoch, gen int) {
 	return a.plEpoch, a.plGen[id]

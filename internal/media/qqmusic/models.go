@@ -72,6 +72,35 @@ func (t *Track) ArtistNames() string {
 	}
 	return strings.Join(names, ", ")
 }
+
+// Platform is where a track comes from: QQ Music, or NetEase.
+type Platform uint8
+
+const (
+	PlatformQQ Platform = iota
+	PlatformNetease
+)
+
+// Netease reports a track found on NetEase. Its ID is negative, keeping it
+// apart from QQ Music's positive IDs in caches, likes and the player.
+func (t *Track) Netease() bool { return t.ID < 0 }
+
+// Platform is where the track comes from.
+func (t *Track) Platform() Platform {
+	if t.Netease() {
+		return PlatformNetease
+	}
+	return PlatformQQ
+}
+
+// NeteaseID is the track's own ID on NetEase, or 0 for a QQ track.
+func (t *Track) NeteaseID() int64 {
+	if !t.Netease() {
+		return 0
+	}
+	return -t.ID
+}
+
 func (t *Track) Playable() bool {
 	return t.Privilege == nil || t.Privilege.St >= 0 && t.Privilege.Pl > 0
 }
@@ -83,12 +112,18 @@ func (t *Track) VIP() bool {
 }
 func (t *Track) Length() time.Duration { return time.Duration(t.Duration) * time.Millisecond }
 func (t *Track) URL() string {
+	if t.Netease() {
+		return "https://music.163.com/song?id=" + strconv.FormatInt(t.NeteaseID(), 10)
+	}
 	if t.MID != "" {
 		return "https://y.qq.com/n/ryqq/songDetail/" + t.MID
 	}
 	return "https://y.qq.com/n/ryqq/songDetail/" + strconv.FormatInt(t.ID, 10)
 }
 func (t *Track) Thread() string {
+	if t.Netease() {
+		return "R_SO_4_" + strconv.FormatInt(t.NeteaseID(), 10)
+	}
 	if t.ProgramID > 0 {
 		return "A_DJ_1_" + strconv.FormatInt(t.ProgramID, 10)
 	}

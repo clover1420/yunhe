@@ -101,6 +101,8 @@ func (a *app) view(c *ui.Context) {
 	})
 	a.settingsPanel(c)
 	a.loginDialog(c)
+	a.neteaseLoginDialog(c)
+	a.localEditDialog(c)
 	a.playlistNameDialog(c)
 	a.deletePlaylistDialog(c)
 	if a.toast != "" {
@@ -192,6 +194,8 @@ func (a *app) load(r route) {
 		a.measureCache()
 	case pageSquare:
 		a.loadSquare()
+	case pageLocalLiked, pageLocalPlaylist:
+		// The local library is in memory already.
 	}
 }
 
@@ -247,8 +251,9 @@ func (a *app) sidebar(c *ui.Context) {
 			a.navItem(c, iconCharts, "排行榜", route{Page: pageCharts}, allowHover, glide)
 			a.navItem(c, iconPurchased, "已购音乐", route{Page: pagePurchased, Tab: purchasedAlbums}, allowHover, glide)
 			a.navItem(c, iconRecent, "最近播放", route{Page: pageRecent}, allowHover, glide)
-			a.myPlaylists(c, "我的歌单", a.mine, true, &a.mineCollapsed, allowHover, glide)
-			a.myPlaylists(c, "收藏的歌单", a.saved, false, &a.savedCollapsed, allowHover, glide)
+			a.myPlaylists(c, "我的歌单", a.mine, true, &a.mineCollapsed, allowHover, glide, a.newPlaylist)
+			a.myPlaylists(c, "收藏的歌单", a.saved, false, &a.savedCollapsed, allowHover, glide, a.newPlaylist)
+			a.localPlaylistGroup(c, allowHover, glide)
 		})
 		if glide.Active() || glide.Anchor() {
 			glide.SetClip(nav.LayoutBounds())
@@ -516,6 +521,8 @@ func (a *app) content(c *ui.Context) {
 			a.songShelfPage(c)
 		case pageSquare:
 			a.squarePage(c)
+		case pageLocalLiked, pageLocalPlaylist:
+			a.localPage(c)
 		}
 	})
 }

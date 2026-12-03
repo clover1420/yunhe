@@ -111,7 +111,8 @@ func (a *app) signedIn(prof *qqmusic.Profile) {
 	if prof != nil && a.pl != nil && a.pl.Err() == qqmusic.ErrLoginRequired.Error() {
 		a.pl.ClearErr()
 	}
-	a.mine, a.saved, a.recPlaylists, a.liked = nil, nil, nil, nil
+	a.mine, a.saved, a.recPlaylists = nil, nil, nil
+	a.likedQQ = nil
 	a.likeGen, a.programLikeGen = nil, nil
 	a.clearSongShelves()
 	a.likedPrograms, a.askedPrograms = nil, nil
@@ -132,6 +133,7 @@ func (a *app) signedIn(prof *qqmusic.Profile) {
 	a.square = squareState{gen: a.square.gen + 1}
 	a.load(a.route)
 	a.loadHome()
+	a.rebuildLiked()
 	if prof == nil {
 		return
 	}
@@ -170,6 +172,15 @@ func (a *app) accountDeps() accountpkg.Deps {
 		OpenLogin: a.openLogin,
 		OpenUser:  func(id int64) { a.open(route{Page: pageUser, ID: id}) },
 		SignOut:   a.signOut,
+
+		NeteaseName: func() string {
+			if a.neProfile == nil {
+				return ""
+			}
+			return a.neProfile.Nickname
+		},
+		OpenNeteaseLogin: a.openNeteaseLogin,
+		SignOutNetease:   a.signOutNetease,
 	}
 }
 

@@ -305,6 +305,14 @@ func content(c *ui.Context, d Deps) {
 		}
 	})
 
+	group(General, "网易云音乐", func() {
+		row("补充搜索", "开启后，搜索单曲时在 QQ 音乐右侧同时显示网易云音乐的结果", func() {
+			if ui.Switch(c.Key("netease-search"), &s.NeteaseSearch).Label("启用网易云补充搜索").Changed() {
+				d.Changed()
+			}
+		})
+	})
+
 	// Only on macOS, the one with a notch player.
 	if d.Notch {
 		group(General, "刘海播放器", func() {

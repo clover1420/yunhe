@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 
+	"lilt/internal/media/netease"
 	"lilt/internal/media/qqmusic"
 	"lilt/internal/ui/features/pages"
 )
@@ -18,6 +19,14 @@ var (
 	searchSuggest     = qqmusic.SearchSuggestContext
 	// mineDetail loads a playlist of the listener's for searchMine.
 	mineDetail = qqmusic.PlaylistDetail
+	// neteaseSearch looks up NetEase's songs for the search page's second column.
+	neteaseSearch = func(q string, limit, offset int) ([]qqmusic.Track, int, error) {
+		res, err := netease.SearchPage(q, netease.SearchSongs, limit, offset)
+		if err != nil {
+			return nil, 0, err
+		}
+		return netease.ToTracks(res.Songs), res.Total, nil
+	}
 )
 
 // searchMine is the kind of search that looks through the songs of the
@@ -32,6 +41,19 @@ const searchLimit = 20
 type searchData struct {
 	res  qqmusic.SearchResult
 	page paged
+	ne   neteaseSearchData
+}
+
+// neteaseSearchData is the NetEase column of a search, as far as it has loaded.
+type neteaseSearchData struct {
+	songs []qqmusic.Track
+	total int
+	page  paged
+}
+
+// netSearch reports whether a search's page shows NetEase's songs beside QQ's.
+func (a *app) netSearch(r route) bool {
+	return a.settings.NeteaseSearch && r.Kind == qqmusic.SearchSongs
 }
 
 // search searches for q, of the kind last searched for.
@@ -74,6 +96,9 @@ func (a *app) loadSearch(r route, again bool) {
 	d := &searchData{}
 	a.searches[r] = d
 	a.moreResults(r, d)
+	if a.netSearch(r) {
+		a.moreNetease(r, d)
+	}
 }
 
 // moreResults loads the next page of a search. A search done again has
@@ -120,6 +145,45 @@ func (d *searchData) finishPage(res qqmusic.SearchResult, err error) {
 	// Follow the upstream page boundary when unusable entries were filtered.
 	// A server can still claim more while sending none.
 	d.page.loaded, d.page.more = true, res.Len() > 0 && offset < d.res.Total
+}
+
+// neteaseSearchColumn keeps the NetEase list's state apart from QQ's list on
+// the same search page.
+type neteaseSearchColumn struct{ route route }
+
+// moreNetease loads the next page of the search's NetEase column.
+func (a *app) moreNetease(r route, d *searchData) {
+	if d.ne.page.loading {
+		return
+	}
+	d.ne.page.loading, d.ne.page.err = true, ""
+	offset := len(d.ne.songs)
+	go func() {
+		songs, total, err := neteaseSearch(r.Query, searchLimit, offset)
+		a.post(func() {
+			d.ne.finishPage(songs, total, err)
+		})
+	}()
+}
+
+func (d *neteaseSearchData) finishPage(songs []qqmusic.Track, total int, err error) {
+	d.page.loading = false
+	if err != nil {
+		d.page.err = neteaseSearchErrorMessage(err)
+		return
+	}
+	d.songs = append(d.songs, songs...)
+	d.total = total
+	d.page.loaded = true
+	d.page.more = len(songs) >= searchLimit && (total <= 0 || len(d.songs) < total)
+}
+
+func neteaseSearchErrorMessage(err error) string {
+	var networkError net.Error
+	if errors.As(err, &networkError) && networkError.Timeout() {
+		return "网易云音乐搜索超时，请检查网络后重试"
+	}
+	return "网易云音乐搜索失败，请稍后再试"
 }
 
 // searchMine finds the songs of the listener's playlists that match r's

@@ -43,11 +43,11 @@ func SongItems(d Deps, tr *qqmusic.Track, pid int64) func(m *ui.Menu) {
 		// Its artists' and album's pages, those QQ has.
 		var artists []qqmusic.Artist
 		for _, ar := range tr.Artists {
-			if ar.ID != 0 {
+			if ar.ID > 0 {
 				artists = append(artists, ar)
 			}
 		}
-		if len(artists) > 0 || tr.Album.ID != 0 {
+		if len(artists) > 0 || tr.Album.ID > 0 {
 			m.Separator()
 		}
 		if len(artists) == 1 {
@@ -63,10 +63,13 @@ func SongItems(d Deps, tr *qqmusic.Track, pid int64) func(m *ui.Menu) {
 				}
 			})
 		}
-		if tr.Album.ID != 0 && m.Item("查看专辑").Chosen() {
+		if tr.Album.ID > 0 && m.Item("查看专辑").Chosen() {
 			d.OpenAlbum(tr.Album.ID)
 		}
 		d.PlaylistItems(m, tr, pid)
+		if d.LocalItems != nil {
+			d.LocalItems(m, tr)
+		}
 	}
 }
 

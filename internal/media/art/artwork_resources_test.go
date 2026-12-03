@@ -216,8 +216,10 @@ func TestArtCacheSharesCoverAndBackdrop(t *testing.T) {
 				if a.Backdrop == nil || a.Tint == (ui.Color{}) {
 					t.Fatal("backdrop request did not produce colors and a blurred image")
 				}
-				w, h := a.Backdrop.Size()
+				w, h := a.BMP.Size()
 				want := len(data) + w*h*4
+				bw, bh := a.Backdrop.Size()
+				want += bw * bh * 4
 				if fetches != 1 || releases != 1 || len(c.art) != 1 || c.size != want || a.Size != want {
 					t.Fatalf("shared cover: fetches=%d releases=%d entries=%d bytes=%d/%d, want 1/1/1/%d", fetches, releases, len(c.art), c.size, a.Size, want)
 				}
@@ -240,8 +242,10 @@ func TestArtCacheTintNeedsNoBackdrop(t *testing.T) {
 		if a == nil || a.Failed || a.Tint == (ui.Color{}) || a.Backdrop != nil {
 			t.Fatal("color-only request lost its tint or generated an unused backdrop")
 		}
-		if a.Size != len(data) || c.size != len(data) {
-			t.Fatal("color-only request counted unused backdrop pixels")
+		w, h := a.BMP.Size()
+		want := len(data) + w*h*4
+		if a.Size != want || c.size != want {
+			t.Fatal("color-only request counted more than its cover")
 		}
 	})
 }

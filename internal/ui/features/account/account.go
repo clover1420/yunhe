@@ -62,6 +62,11 @@ type Deps struct {
 	OpenUser  func(id int64)
 	SignOut   func()
 
+	// NetEase's account, signed in beside QQ's.
+	NeteaseName      func() string
+	OpenNeteaseLogin func()
+	SignOutNetease   func()
+
 	// Glide is the sidebar's hover capsule, which the account row follows.
 	Glide *hoverfx.Target
 }
@@ -368,6 +373,22 @@ func menu(c *ui.Context, d Deps, row ui.Element) {
 			if menuItem(c, d.Palette, appui.IconSignOut, "退出登录", "").Clicked() {
 				*open = false
 				d.SignOut()
+			}
+		}
+		if d.OpenNeteaseLogin != nil {
+			ui.Box(c).Height(0.5).Margin(4, 8).Background(d.Line())
+			name := ""
+			if d.NeteaseName != nil {
+				name = d.NeteaseName()
+			}
+			if name != "" {
+				if menuItem(c, d.Palette, appui.IconSignOut, "退出网易云音乐", "").Clicked() {
+					*open = false
+					d.SignOutNetease()
+				}
+			} else if menuItem(c, d.Palette, appui.IconUser, "登录网易云音乐", "").Clicked() {
+				*open = false
+				d.OpenNeteaseLogin()
 			}
 		}
 	})

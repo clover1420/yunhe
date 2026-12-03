@@ -141,7 +141,8 @@ func TestArtCacheCountsLoadedCovers(t *testing.T) {
 			if a == nil || a.Failed || a.BMP == nil {
 				t.Fatal("cover did not load")
 			}
-			want := len(data)
+			w, h := a.BMP.Size()
+			want := len(data) + w*h*4
 			if need == Backdrop {
 				if a.Backdrop == nil {
 					t.Fatal("backdrop did not load")
@@ -186,11 +187,13 @@ func TestArtCacheRetriesFailedCover(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("cover retry did not finish loading")
 	}
-	if a := c.Get(server.URL, Cover); a == nil || a.Failed || a.BMP == nil {
+	a := c.Get(server.URL, Cover)
+	if a == nil || a.Failed || a.BMP == nil {
 		t.Fatal("successful retry did not replace the failed cover")
 	}
-	if c.size != len(data) {
-		t.Errorf("retry counts %d bytes, want %d", c.size, len(data))
+	w, h := a.BMP.Size()
+	if want := len(data) + w*h*4; c.size != want {
+		t.Errorf("retry counts %d bytes, want %d", c.size, want)
 	}
 }
 

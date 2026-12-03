@@ -115,7 +115,9 @@ type Settings struct {
 	// A pointer to an empty string means restore the platform's default.
 	PendingCacheDir *string `json:"pendingCacheDir,omitempty"`
 	// SearchHistory keeps submitted keywords, most recent first.
-	SearchHistory    []string  `json:"searchHistory,omitempty"`
+	SearchHistory []string `json:"searchHistory,omitempty"`
+	// NeteaseSearch shows NetEase's songs beside QQ Music's on the search page.
+	NeteaseSearch    bool      `json:"neteaseSearch,omitempty"`
 	AutoCheckUpdates *bool     `json:"autoCheckUpdates,omitempty"`
 	LastUpdateCheck  time.Time `json:"lastUpdateCheck,omitempty"`
 

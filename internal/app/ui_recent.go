@@ -3,6 +3,7 @@ package app
 import (
 	"time"
 
+	"lilt/internal/media/netease"
 	"lilt/internal/media/qqmusic"
 )
 
@@ -63,15 +64,25 @@ func (a *app) loadRecent(again bool) {
 // reloadRecent fetches the recent plays again, as the refresh button asks.
 func (a *app) reloadRecent() { a.loadRecent(true) }
 
-// reportRecentPlay syncs a track that began playing to the account's recent
-// plays, once per play. It runs from the player when a track starts to sound,
-// so paused and restored tracks are never counted.
+// reportRecentPlay syncs a track that began playing to its platform's recent
+// plays, once per play: QQ Music's or NetEase's, whichever the track is from.
+// It runs from the player when a track starts to sound, so paused and
+// restored tracks are never counted.
 func (a *app) reportRecentPlay(tr *qqmusic.Track) {
-	if tr == nil || tr.ID <= 0 {
+	if tr == nil || tr.ID == 0 {
 		return
 	}
-	id := tr.ID
+	id, ne := tr.ID, tr.Netease()
+	seconds := int(tr.Length().Seconds())
 	a.post(func() {
+		if ne {
+			if a.neProfile == nil || a.recentPlayID == id {
+				return
+			}
+			a.recentPlayID = id
+			go func() { _ = netease.ReportPlay(-id, seconds) }()
+			return
+		}
 		if a.profile == nil || a.recentPlayID == id {
 			return
 		}

@@ -9,7 +9,24 @@ import (
 
 // temporaryDownloadFile is deleted when its handle closes, including at process exit.
 func temporaryDownloadFile() (*os.File, error) {
-	path := filepath.Join(os.TempDir(), "lilt-audio-"+rand.Text()+".part")
+	f, err := temporaryDownloadFileIn(os.TempDir())
+	if err == nil {
+		return f, nil
+	}
+	// The temporary directory may be gone or unwritable, as after the system
+	// cleans it: the user's cache directory serves the same.
+	dir, dirErr := os.UserCacheDir()
+	if dirErr != nil {
+		return nil, err
+	}
+	return temporaryDownloadFileIn(filepath.Join(dir, "Yunhe"))
+}
+
+func temporaryDownloadFileIn(dir string) (*os.File, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	path := filepath.Join(dir, "lilt-audio-"+rand.Text()+".part")
 	name, err := syscall.UTF16PtrFromString(path)
 	if err != nil {
 		return nil, err

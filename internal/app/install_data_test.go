@@ -54,9 +54,9 @@ func TestInstallDataMovesDefaultData(t *testing.T) {
 	}
 }
 
-// A folder that is not an installed app, as a build's output, keeps the
-// data in the default directory: a rebuild replaces it whole.
-func TestInstallDataIgnoresBuildDirectory(t *testing.T) {
+// A portable copy keeps its data beside the executable too, so that its
+// settings survive a restart and travel with it.
+func TestPortableDataGoesBeside(t *testing.T) {
 	t.Cleanup(func() { mygo.App.SetPath(mygo.PathUserData, "") })
 	root := t.TempDir()
 	from := filepath.Join(root, "config", mygo.App.Name())
@@ -68,18 +68,21 @@ func TestInstallDataIgnoresBuildDirectory(t *testing.T) {
 	}
 	mygo.App.SetPath(mygo.PathUserData, from)
 
-	build := filepath.Join(root, "build", "windows-amd64")
-	if err := os.MkdirAll(build, 0o755); err != nil {
+	portable := filepath.Join(root, "Yunhe")
+	if err := os.MkdirAll(portable, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	useDataBeside(build)
+	useDataBeside(portable)
 
 	dir, err := mygo.App.Path(mygo.PathUserData)
-	if err != nil || dir != from {
-		t.Fatalf("user data at %q, want %q (%v)", dir, from, err)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(build, installDataDir)); !os.IsNotExist(err) {
-		t.Fatalf("a data folder was made beside the build: %v", err)
+	if want := filepath.Join(portable, installDataDir); dir != want {
+		t.Fatalf("user data at %s, want %s", dir, want)
+	}
+	if got := loadSettings().Volume; got != 0.42 {
+		t.Fatalf("restored volume = %v", got)
 	}
 }
 
