@@ -1,11 +1,15 @@
 package qqmusic
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 	"unicode"
 )
 
@@ -51,11 +55,30 @@ func UserPlaylists(uid int64) (made, saved []Playlist, err error) {
 	if strconv.FormatInt(uid, 10) != s.MusicID {
 		return nil, nil, ErrUnsupported
 	}
-	data, err := ownedPlaylists()
-	if err != nil {
-		return nil, nil, err
+	var (
+		wg        sync.WaitGroup
+		ownedData object
+		ownedErr  error
+		favSaved  []Playlist
+		favErr    error
+	)
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		ownedData, ownedErr = ownedPlaylists()
+	}()
+	if s.EncryptUin != "" {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			favSaved, favErr = savedPlaylists(s.EncryptUin)
+		}()
 	}
-	for _, o := range objects(data, "v_playlist") {
+	wg.Wait()
+	if ownedErr != nil {
+		return nil, nil, ownedErr
+	}
+	for _, o := range objects(ownedData, "v_playlist") {
 		p := libraryPlaylist(o)
 		p.Creator.UserID = uid
 		if p.ID > 0 {
@@ -67,14 +90,16 @@ func UserPlaylists(uid int64) (made, saved []Playlist, err error) {
 			}
 		}
 	}
-	if s.EncryptUin == "" {
-		return made, nil, nil
-	}
+	return made, favSaved, favErr
+}
+
+func savedPlaylists(encryptUin string) ([]Playlist, error) {
+	var saved []Playlist
 	seen := map[int64]bool{}
 	for offset := 0; offset < 10000; {
 		var page object
-		if err = rpc("music.musicasset.PlaylistFavRead", "GetPlaylistFavInfo_v2", map[string]any{"uin": s.EncryptUin, "offset": offset, "size": 100}, &page); err != nil {
-			return made, saved, err
+		if err := rpc("music.musicasset.PlaylistFavRead", "CgiGetPlaylistFavInfo", map[string]any{"uin": encryptUin, "offset": offset, "size": 100}, &page); err != nil {
+			return saved, err
 		}
 		items := objects(page, "v_list")
 		fresh := 0
@@ -87,31 +112,14 @@ func UserPlaylists(uid int64) (made, saved []Playlist, err error) {
 			}
 		}
 		if !libraryMore(page) || len(items) == 0 || fresh == 0 {
-			return made, saved, nil
+			return saved, nil
 		}
 		offset += len(items)
 	}
-	return made, saved, errors.New("QQ 音乐收藏歌单过多，未能完整读取")
+	return saved, errors.New("QQ 音乐收藏歌单过多，未能完整读取")
 }
 
 func libraryMore(o object) bool { return number(o, "hasmore") == 1 || string(o["hasmore"]) == "true" }
-
-// likedFolder returns the tid of the listener's 我喜欢 folder, which the
-// playlist detail service addresses by ID.
-func likedFolder() (int64, error) {
-	data, err := ownedPlaylists()
-	if err != nil {
-		return 0, err
-	}
-	for _, o := range objects(data, "v_playlist") {
-		if number(o, "dirId") == 201 {
-			if tid := number(o, "tid"); tid > 0 {
-				return tid, nil
-			}
-		}
-	}
-	return 0, errors.New("QQ 音乐未返回我喜欢歌单")
-}
 func DailySongs() ([]Track, error) {
 	if _, err := signedSession(); err != nil {
 		return nil, err
@@ -123,42 +131,7 @@ func DailySongs() ([]Track, error) {
 	if code, ok := data["code"]; ok && string(code) != "0" {
 		return nil, fmt.Errorf("qqmusic: daily songs code %s", code)
 	}
-	return fillTrackDetails(convertTracks(objects(data, "songlist"))), nil
-}
-
-// sparseTrack reports a song whose entry lacks what playback or the quality
-// badge needs, so its details are fetched as QQMusicapi's resolver does.
-func sparseTrack(t Track) bool {
-	return t.MID == "" || t.MediaMID == "" || t.Duration == 0 ||
-		t.Size128 == 0 && t.Size320 == 0 && t.SizeFLAC == 0 && t.SizeHiRes == 0
-}
-
-// fillTrackDetails replaces the sparse entries with their details, leaving
-// the rest and keeping the order; entries that cannot be filled stay as they
-// are, for the page to show rather than lose.
-func fillTrackDetails(tracks []Track) []Track {
-	var ids []int64
-	for _, t := range tracks {
-		if sparseTrack(t) {
-			ids = append(ids, t.ID)
-		}
-	}
-	if len(ids) == 0 {
-		return tracks
-	}
-	details, _ := SongDetails(ids)
-	byID := make(map[int64]Track, len(details))
-	for _, t := range details {
-		if !sparseTrack(t) {
-			byID[t.ID] = t
-		}
-	}
-	for i, t := range tracks {
-		if d, ok := byID[t.ID]; ok {
-			tracks[i] = d
-		}
-	}
-	return tracks
+	return convertTracks(objects(data, "songlist")), nil
 }
 
 func LikedIDs(uid int64) ([]int64, error) {
@@ -172,67 +145,125 @@ func LikedIDs(uid int64) ([]int64, error) {
 	if s.EncryptUin == "" {
 		return nil, errors.New("QQ 音乐登录凭证缺少账号标识，请重新登录")
 	}
-	tid, err := likedFolder()
+	fetchPage := func(ctx context.Context, offset int) (object, []Track, int, error) {
+		var page object
+		if err := rpcWithCommContext(ctx, "music.srfDissInfo.DissInfo", "CgiGetDiss", map[string]any{"disstid": 0, "dirid": 201, "tag": true, "song_begin": offset, "song_num": playlistPageSize, "userinfo": true, "orderlist": true, "enc_host_uin": s.EncryptUin}, &page, nil, nil); err != nil {
+			return nil, nil, 0, err
+		}
+		if code, ok := page["code"]; ok && string(code) != "0" {
+			return nil, nil, 0, fmt.Errorf("qqmusic: liked songs code %s", code)
+		}
+		items := objects(page, "songlist")
+		return page, convertTracks(items), len(items), nil
+	}
+	firstPage, firstTracks, firstCount, err := fetchPage(context.Background(), 0)
 	if err != nil {
 		return nil, err
 	}
+	total := int(number(firstPage, "total_song_num"))
+	capHint := len(firstTracks)
+	if total > capHint && total <= 100000 {
+		capHint = total
+	}
 	var ids []int64
-	seen := map[int64]bool{}
-	for offset := 0; offset < 100000; {
-		var page object
-		if err = rpc("music.srfDissInfo.DissInfo", "CgiGetDiss", map[string]any{"optype": 0, "disstid": tid, "onlysonglist": 1, "song_begin": offset, "song_num": 100}, &page); err != nil {
-			return nil, err
-		}
-		if code, ok := page["code"]; ok && string(code) != "0" {
-			return nil, fmt.Errorf("qqmusic: liked songs code %s", code)
-		}
-		items := objects(page, "songlist")
+	if capHint > len(firstTracks) {
+		ids = make([]int64, 0, capHint)
+	}
+	seen := make(map[int64]bool, capHint)
+	appendUnique := func(tracks []Track) int {
 		fresh := 0
-		for _, track := range convertTracks(items) {
+		for _, track := range tracks {
 			if track.ID > 0 && !seen[track.ID] {
 				seen[track.ID] = true
 				ids = append(ids, track.ID)
 				fresh++
 			}
 		}
+		return fresh
+	}
+	firstFresh := appendUnique(firstTracks)
+	if !libraryMore(firstPage) || total > 0 && len(ids) >= total {
+		return ids, nil
+	}
+	if firstCount == 0 || firstFresh == 0 {
+		return nil, errors.New("QQ 音乐喜欢歌曲列表未能完整读取")
+	}
+	offset := firstCount
+	if firstCount == playlistPageSize && total > playlistPageSize && total <= 100000 {
+		pages := (total - 1) / playlistPageSize
+		for _, res := range prefetchPlaylistPages(pages, fetchPage, libraryMore) {
+			if res.err != nil {
+				return nil, res.err
+			}
+			fresh := appendUnique(res.tracks)
+			if !libraryMore(res.data) || number(res.data, "total_song_num") > 0 && int64(len(ids)) >= number(res.data, "total_song_num") {
+				return ids, nil
+			}
+			if res.rawCount == 0 || fresh == 0 {
+				return nil, errors.New("QQ 音乐喜欢歌曲列表未能完整读取")
+			}
+			offset += res.rawCount
+			if res.rawCount < playlistPageSize {
+				break
+			}
+		}
+	}
+	for offset < 100000 {
+		page, tracks, rawCount, err := fetchPage(context.Background(), offset)
+		if err != nil {
+			return nil, err
+		}
+		fresh := appendUnique(tracks)
 		if !libraryMore(page) || number(page, "total_song_num") > 0 && int64(len(ids)) >= number(page, "total_song_num") {
 			return ids, nil
 		}
-		if len(items) == 0 || fresh == 0 {
+		if rawCount == 0 || fresh == 0 {
 			return nil, errors.New("QQ 音乐喜欢歌曲列表未能完整读取")
 		}
-		offset += len(items)
+		offset += rawCount
 	}
 	return nil, errors.New("QQ 音乐喜欢歌曲列表过多，未能完整读取")
 }
 
-// LikedAlbums reads the account's saved albums through the official album
-// collection service.
+const likedAlbumsPath = "/fav/fcgi-bin/fcg_get_profile_order_asset.fcg"
+
+// LikedAlbums reads the account's album collection. This legacy CGI uses an
+// inclusive range; the musicu album collection method does not return the list.
 func LikedAlbums(limit, offset int) ([]AlbumProfile, bool, error) {
 	s, err := signedSession()
 	if err != nil {
 		return nil, false, err
 	}
 	limit, offset = min(max(limit, 1), 100), max(offset, 0)
-	param := map[string]any{"euin": s.EncryptUin, "offset": offset, "size": limit}
-	var data object
-	if err := rpc("music.musicasset.AlbumFavRead", "GetAlbumFavInfo_v2", param, &data); err != nil {
+	var body struct {
+		Data *struct {
+			Albums []object `json:"albumlist"`
+			Total  *int64   `json:"totalalbum"`
+		} `json:"data"`
+	}
+	if err := cgi(likedAlbumsPath, url.Values{
+		"ct": {"20"}, "cid": {"205360956"}, "userid": {s.MusicID},
+		"reqtype": {"2"}, "sin": {strconv.Itoa(offset)}, "ein": {strconv.Itoa(offset + limit - 1)},
+	}, &body); err != nil {
 		return nil, false, err
 	}
-	entries := objects(data, "v_list")
-	if entries == nil && number(data, "total") > int64(offset) {
+	if body.Data == nil || body.Data.Total == nil || *body.Data.Total < 0 {
 		return nil, false, errors.New("QQ 音乐未返回收藏专辑列表")
 	}
-	albums := make([]AlbumProfile, 0, len(entries))
-	for _, entry := range entries {
-		album := AlbumProfile{Album: convertAlbum(entry), Size: int(number(entry, "songnum", "song_count", "totalNum"))}
+	data := body.Data
+	if data.Albums == nil && *data.Total > 0 || len(data.Albums) == 0 && int64(offset) < *data.Total {
+		return nil, false, errors.New("QQ 音乐收藏专辑列表不完整")
+	}
+	albums := make([]AlbumProfile, 0, len(data.Albums))
+	for _, entry := range data.Albums {
+		album := AlbumProfile{Album: convertAlbum(entry), Size: int(number(entry, "song_count", "songnum", "totalNum"))}
 		if album.ID <= 0 {
 			return nil, false, errors.New("QQ 音乐未返回收藏专辑标识")
 		}
 		if album.PicURL == "" {
 			album.PicURL = text(entry, "picurl", "picUrl", "albumPicUrl")
 		}
-		for _, singer := range objects(entry, "v_singer", "singers", "singer") {
+		for _, singer := range objects(entry, "singers", "singer") {
 			album.Artists = append(album.Artists, convertArtist(singer))
 		}
 		if len(album.Artists) == 0 {
@@ -241,17 +272,14 @@ func LikedAlbums(limit, offset int) ([]AlbumProfile, bool, error) {
 				album.Artists = append(album.Artists, singer)
 			}
 		}
-		if pt := number(entry, "pubtime"); pt > 0 {
-			if pt < 1e12 {
-				pt *= 1000
+		if date := text(entry, "release_time", "publishDate", "pubtime"); date != "" {
+			if parsed, err := time.Parse("2006-01-02", date); err == nil {
+				album.PublishTime = parsed.UnixMilli()
 			}
-			album.PublishTime = pt
 		}
 		albums = append(albums, album)
 	}
-	RememberAlbums(albums)
-	more := rawBool(data["hasmore"]) || number(data, "total") > int64(offset+len(albums))
-	return albums, more, nil
+	return albums, int64(offset)+int64(len(albums)) < *data.Total, nil
 }
 
 func albumFavoriteOwner(mid string) (Session, any, error) {
@@ -277,11 +305,12 @@ func albumFavoriteOwner(mid string) (Session, any, error) {
 
 // AlbumLiked reads the collection status by album MID, not its numeric ID.
 func AlbumLiked(mid string) (bool, error) {
-	if _, _, err := albumFavoriteOwner(mid); err != nil {
+	_, owner, err := albumFavoriteOwner(mid)
+	if err != nil {
 		return false, err
 	}
 	var data object
-	if err := rpc("music.musicasset.AlbumFavRead", "IsAlbumFan", map[string]any{"v_albumMid": []string{mid}}, &data); err != nil {
+	if err := rpc("music.musicasset.AlbumFavRead", "IsAlbumFan", map[string]any{"uin": owner, "v_albumMid": []string{mid}}, &data); err != nil {
 		return false, err
 	}
 	var liked bool
@@ -373,14 +402,7 @@ func Like(id int64, liked bool) error {
 	if liked {
 		method = "AddSonglist"
 	}
-	tid, err := likedFolder()
-	if err != nil {
-		return err
-	}
-	if _, err = writeResult("music.musicasset.PlaylistDetailWrite", method, map[string]any{
-		"bFmtUtf8": true, "dirId": 201, "dirName": "我喜欢", "tid": tid,
-		"v_songInfo": []map[string]any{{"songId": id, "songType": 0}},
-	}); err != nil {
+	if _, err = writeResult("music.musicasset.PlaylistDetailWrite", method, map[string]any{"dirId": 201, "v_songInfo": []map[string]any{{"songId": id, "songType": 0}}}); err != nil {
 		return err
 	}
 	current, err = read()
