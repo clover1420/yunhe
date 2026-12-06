@@ -47,6 +47,9 @@ type SearchDeps struct {
 	Palette theme.Palette
 	Route   *navigation.Route
 	Sidebar float32
+	// Insets are the window's bars: what the page keeps clear at the top
+	// and bottom.
+	Insets func(*ui.Context) (float32, float32)
 
 	Info func() SearchInfo
 	More func()
@@ -139,7 +142,6 @@ func searchPageDual(c *ui.Context, d SearchDeps, qq SearchInfo) {
 	if d.NeteaseInfo != nil {
 		ne = d.NeteaseInfo()
 	}
-	searchHeader(c, d, qq)
 	qqHeader := func(c *ui.Context) {
 		searchColumnHeader(c, d.Palette, "QQ 音乐", qq.Total, qq.Loaded)
 	}
@@ -165,10 +167,17 @@ func searchPageDual(c *ui.Context, d SearchDeps, qq SearchInfo) {
 		return
 	}
 	ui.Box(c).Absolute().Fill().Children(func() {
+		var top float32
+		if d.Insets != nil {
+			top, _ = d.Insets(c)
+		}
 		// A column of a known height: the lists scroll within it, rather than
-		// taking the height of their rows.
+		// taking the height of their rows, and the header stays clear of the
+		// window's bar.
 		ui.Column(c).Fill().Children(func() {
-			searchHeader(c, d, qq)
+			ui.Column(c).Padding(top, 0, 0, 0).Children(func() {
+				searchHeader(c, d, qq)
+			})
 			ui.Row(c).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
 				ui.Column(c.Key("qq-column")).Grow(1).Basis(0).MinWidth(0).Children(func() {
 					d.Tracks(c, qq.Songs, qqHeader, qqFoot)

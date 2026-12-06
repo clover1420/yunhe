@@ -459,6 +459,7 @@ func (a *app) searchDeps() pages.SearchDeps {
 		Palette: a.pal,
 		Route:   &a.route,
 		Sidebar: sidebarWidth,
+		Insets:  a.insets,
 		Info: func() pages.SearchInfo {
 			d := a.searches[a.route]
 			if d == nil {
@@ -498,7 +499,13 @@ func (a *app) searchDeps() pages.SearchDeps {
 			d := a.listDeps()
 			w, _ := c.Size()
 			d.Width = (w - sidebarWidth) / 2
+			// The columns scroll on their own: NetEase's keeps its own edges,
+			// which the QQ column's have set already, and either column with
+			// content under a bar frosts it.
+			var top, bottom bool
+			d.UnderTop, d.UnderBottom = &top, &bottom
 			pages.TrackRows(c, d, neteaseSearchColumn{a.route}, &a.pageState().neteaseTracks, songs, true, header, foot)
+			a.underTop, a.underBottom = a.underTop || top, a.underBottom || bottom
 		},
 		NeteaseFoot: func(c *ui.Context, more func()) {
 			if d := a.searches[a.route]; d != nil {

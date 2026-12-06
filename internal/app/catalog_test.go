@@ -86,6 +86,27 @@ func TestSearchKinds(t *testing.T) {
 	}
 }
 
+// Searching from a search page replaces it: Back leaves the search, rather
+// than walking back through every query searched before it.
+func TestSearchReplacesSearchPage(t *testing.T) {
+	fakeSearch(t)
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.route = route{Page: pageHome}
+	a.open(route{Page: pageSearch, Query: "春日影", Kind: qqmusic.SearchSongs})
+	a.search("迷星叫")
+	if want := (route{Page: pageSearch, Query: "迷星叫", Kind: qqmusic.SearchSongs}); a.route != want {
+		t.Fatalf("on %+v; want %+v", a.route, want)
+	}
+	if len(a.history) != 1 || a.history[0].Page != pageHome {
+		t.Fatalf("history %v; want the home alone", a.history)
+	}
+	a.back()
+	if a.route.Page != pageHome {
+		t.Fatalf("back went to %+v", a.route)
+	}
+}
+
 // The tabs over a search's songs switch it to another kind: it crashed,
 // the list's state reset as the list built the tabs in its header.
 func TestSearchKindFromSongs(t *testing.T) {

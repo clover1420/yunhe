@@ -79,6 +79,15 @@ func (a *app) searchFor(r route) {
 		a.loadSearch(r, true)
 		return
 	}
+	if a.route.Page == pageSearch {
+		// A search made from a search keeps its page: the new query replaces
+		// the one shown, so Back leaves the search rather than walking
+		// through every query searched before it.
+		a.nowPlaying = false
+		a.forward = nil
+		a.show(r)
+		return
+	}
 	a.open(r)
 }
 
