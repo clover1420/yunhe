@@ -10,7 +10,7 @@ import (
 
 func TestQualityBadgeUsesActualStreamLevel(t *testing.T) {
 	st := &qqmusic.Stream{}
-	tt := ui.NewTester(func(c *ui.Context) { qualityBadge(c, st) }, 200, 80)
+	tt := ui.NewTester(func(c *ui.Context) { qualityBadge(c, st, nil) }, 200, 80)
 	for level, label := range map[string]string{
 		"standard": "标准",
 		"higher":   "较高",

@@ -518,7 +518,7 @@ func body(c *ui.Context, d Deps, tr *qqmusic.Track, art *art.Artwork, accent ui.
 					ui.Row(c).Height(16).AlignItems(ui.Center).Children(func() {
 						ui.Text(c, appui.Clock(pl.Position())).FontSize(11).FontFeatures("tnum").TextColor(white.Alpha(0.5))
 						ui.Spacer(c)
-						qualityBadge(c, pl.Stream())
+						qualityBadge(c, pl.Stream(), pl.Current())
 						ui.Spacer(c)
 						status := "-" + appui.Clock(pl.Duration()-pl.Position())
 						if pl.Loading() {
@@ -684,8 +684,8 @@ func Reveal(e ui.Element, shown bool) ui.Element {
 }
 
 // qualityBadge marks the stream that plays, subtly so it blends with the
-// cover backdrop.
-func qualityBadge(c *ui.Context, st *qqmusic.Stream) {
+// cover backdrop, led by the app icon of the track's platform.
+func qualityBadge(c *ui.Context, st *qqmusic.Stream, tr *qqmusic.Track) {
 	if st == nil {
 		return
 	}
@@ -707,6 +707,17 @@ func qualityBadge(c *ui.Context, st *qqmusic.Stream) {
 	if label == "" {
 		return
 	}
-	ui.Text(c, label).FontSize(9.5).FontWeight(600).LetterSpacing(0.6).TextColor(white.Alpha(0.62)).
-		Padding(1, 7).Radius(999).Background(white.Alpha(0.08))
+	ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
+		if tr != nil {
+			bg, fg := ui.Hex("#FDDB00"), ui.Hex("#33C079")
+			if tr.Netease() {
+				bg, fg = ui.Hex("#EA3E3C"), ui.Hex("#ffffff")
+			}
+			ui.Box(c).Size(11, 11).Shrink(0).Radius(3).Background(bg).Center().Children(func() {
+				ui.Icon(c, appui.IconNoteFill).Size(7.5, 7.5).TextColor(fg)
+			})
+		}
+		ui.Text(c, label).FontSize(9.5).FontWeight(600).LetterSpacing(0.6).TextColor(white.Alpha(0.62)).
+			Padding(1, 7).Radius(999).Background(white.Alpha(0.08))
+	})
 }
