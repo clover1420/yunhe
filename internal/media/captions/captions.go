@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -56,6 +57,14 @@ type transcriber interface {
 var recognizer struct {
 	sync.Mutex
 	t transcriber
+}
+
+// transcriptWrites serializes disk writes and drops stale snapshots that
+// finish out of order.
+var transcriptWrites struct {
+	mu      sync.Mutex
+	version atomic.Uint64
+	written map[string]uint64
 }
 
 // captionLead is how far ahead of the listener the transcription may be
@@ -292,30 +301,46 @@ func releaseRecognizer() {
 // transcribe writes down the episode playing from from up to until, on a
 // goroutine.
 func (m *Model) transcribe(program int64, from, until time.Duration) {
-	src, err := m.Player.OpenAudio()
+	openAudio, releaseAudio, err := m.Player.ShareAudio()
 	if err != nil {
-		return
-	}
-	if err := src.SetPosition(int64(from.Seconds() * float64(src.SampleRate()))); err != nil {
-		src.Close()
 		return
 	}
 	dir, err := modelDir()
 	if err != nil {
-		src.Close()
+		releaseAudio()
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	w := &Work{Program: program, From: from, Until: until, At: from, Cancel: cancel}
 	m.Work = w
 	go func() {
+		defer releaseAudio()
+		if ctx.Err() != nil {
+			return
+		}
+		src, err := openAudio(ctx)
+		if err != nil {
+			m.Post(func() {
+				if m.Work == w {
+					m.Work = nil
+				}
+			})
+			return
+		}
 		defer src.Close()
+		if err := src.SetPosition(int64(from.Seconds() * float64(src.SampleRate()))); err != nil {
+			m.Post(func() {
+				if m.Work == w {
+					m.Work = nil
+				}
+			})
+			return
+		}
 		recognizer.Lock()
 		defer recognizer.Unlock()
 		if ctx.Err() != nil {
 			return
 		}
-		var err error
 		if recognizer.t == nil {
 			recognizer.t, err = NewTranscriber(dir)
 		}
@@ -336,7 +361,14 @@ func (m *Model) captionSaid(w *Work, s speech.Segment) {
 	if w.Program != cs.Program || cs.Tr == nil {
 		return
 	}
-	cs.Tr.Segments = AddSegment(cs.Tr.Segments, s)
+	prev := cs.Tr.Segments
+	appendOnly := len(prev) == 0 || (s.Start >= prev[len(prev)-1].End && s.Start > prev[len(prev)-1].Start)
+	next := AddSegment(prev, s)
+	cs.Tr.Segments = next
+	if appendOnly && len(next) == len(prev)+1 {
+		cs.Lines = append(cs.Lines, speech.Lines([]speech.Segment{s})...)
+		return
+	}
 	cs.Lines = speech.Lines(cs.Tr.Segments)
 }
 
@@ -450,13 +482,39 @@ func (m *Model) TranscriptWrite() func() {
 	if err != nil {
 		return nil
 	}
+	ver := transcriptWrites.version.Add(1)
 	return func() {
-		if os.MkdirAll(filepath.Dir(path), 0o755) == nil {
-			tmp := path + ".tmp"
-			if os.WriteFile(tmp, b, 0o644) == nil {
-				os.Rename(tmp, path)
-			}
+		transcriptWrites.mu.Lock()
+		defer transcriptWrites.mu.Unlock()
+		if ver <= transcriptWrites.written[path] {
+			return
 		}
+		dir := filepath.Dir(path)
+		if os.MkdirAll(dir, 0o755) != nil {
+			return
+		}
+		tmp, err := os.CreateTemp(dir, "transcript-*.tmp")
+		if err != nil {
+			return
+		}
+		tmpPath := tmp.Name()
+		if _, err := tmp.Write(b); err != nil {
+			tmp.Close()
+			os.Remove(tmpPath)
+			return
+		}
+		if err := tmp.Close(); err != nil {
+			os.Remove(tmpPath)
+			return
+		}
+		if os.Rename(tmpPath, path) != nil {
+			os.Remove(tmpPath)
+			return
+		}
+		if transcriptWrites.written == nil {
+			transcriptWrites.written = make(map[string]uint64)
+		}
+		transcriptWrites.written[path] = ver
 	}
 }
 

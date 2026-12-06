@@ -13,10 +13,48 @@ import (
 	"unsafe"
 )
 
-var taskbarUser32 = syscall.NewLazyDLL("user32.dll")
-var taskbarOle32 = syscall.NewLazyDLL("ole32.dll")
-var taskbarOleaut32 = syscall.NewLazyDLL("oleaut32.dll")
-var taskbarComctl32 = syscall.NewLazyDLL("comctl32.dll")
+var (
+	taskbarUser32   = syscall.NewLazyDLL("user32.dll")
+	taskbarOle32    = syscall.NewLazyDLL("ole32.dll")
+	taskbarOleaut32 = syscall.NewLazyDLL("oleaut32.dll")
+	taskbarComctl32 = syscall.NewLazyDLL("comctl32.dll")
+	taskbarNtdll    = syscall.NewLazyDLL("ntdll.dll")
+	taskbarAdvapi32 = syscall.NewLazyDLL("advapi32.dll")
+
+	taskbarProcClientToScreen                      = taskbarUser32.NewProc("ClientToScreen")
+	taskbarProcFindWindowExW                       = taskbarUser32.NewProc("FindWindowExW")
+	taskbarProcFindWindowW                         = taskbarUser32.NewProc("FindWindowW")
+	taskbarProcGetAncestor                         = taskbarUser32.NewProc("GetAncestor")
+	taskbarProcGetAwarenessFromDpiAwarenessContext = taskbarUser32.NewProc("GetAwarenessFromDpiAwarenessContext")
+	taskbarProcGetClientRect                       = taskbarUser32.NewProc("GetClientRect")
+	taskbarProcGetDpiForWindow                     = taskbarUser32.NewProc("GetDpiForWindow")
+	taskbarProcGetMonitorInfoW                     = taskbarUser32.NewProc("GetMonitorInfoW")
+	taskbarProcGetWindow                           = taskbarUser32.NewProc("GetWindow")
+	taskbarProcGetWindowDpiAwarenessContext        = taskbarUser32.NewProc("GetWindowDpiAwarenessContext")
+	taskbarProcGetWindowLongPtrW                   = taskbarUser32.NewProc("GetWindowLongPtrW")
+	taskbarProcGetWindowRect                       = taskbarUser32.NewProc("GetWindowRect")
+	taskbarProcGetWindowThreadProcessId            = taskbarUser32.NewProc("GetWindowThreadProcessId")
+	taskbarProcIsWindow                            = taskbarUser32.NewProc("IsWindow")
+	taskbarProcIsWindowVisible                     = taskbarUser32.NewProc("IsWindowVisible")
+	taskbarProcMonitorFromWindow                   = taskbarUser32.NewProc("MonitorFromWindow")
+	taskbarProcSetLayeredWindowAttributes          = taskbarUser32.NewProc("SetLayeredWindowAttributes")
+	taskbarProcSetParent                           = taskbarUser32.NewProc("SetParent")
+	taskbarProcSetWindowLongPtrW                   = taskbarUser32.NewProc("SetWindowLongPtrW")
+	taskbarProcSetWindowPos                        = taskbarUser32.NewProc("SetWindowPos")
+	taskbarProcCoCreateInstance                    = taskbarOle32.NewProc("CoCreateInstance")
+	taskbarProcCoInitializeEx                      = taskbarOle32.NewProc("CoInitializeEx")
+	taskbarProcCoUninitialize                      = taskbarOle32.NewProc("CoUninitialize")
+	taskbarProcSafeArrayGetDim                     = taskbarOleaut32.NewProc("SafeArrayGetDim")
+	taskbarProcSafeArrayGetElement                 = taskbarOleaut32.NewProc("SafeArrayGetElement")
+	taskbarProcSafeArrayGetLBound                  = taskbarOleaut32.NewProc("SafeArrayGetLBound")
+	taskbarProcSafeArrayGetUBound                  = taskbarOleaut32.NewProc("SafeArrayGetUBound")
+	taskbarProcVariantClear                        = taskbarOleaut32.NewProc("VariantClear")
+	taskbarProcDefSubclassProc                     = taskbarComctl32.NewProc("DefSubclassProc")
+	taskbarProcRemoveWindowSubclass                = taskbarComctl32.NewProc("RemoveWindowSubclass")
+	taskbarProcSetWindowSubclass                   = taskbarComctl32.NewProc("SetWindowSubclass")
+	taskbarProcRtlGetVersion                       = taskbarNtdll.NewProc("RtlGetVersion")
+	taskbarProcRegGetValueW                        = taskbarAdvapi32.NewProc("RegGetValueW")
+)
 
 var taskbarContextMenuProc uintptr
 
@@ -31,15 +69,15 @@ func taskbarContextMenuMessage(hwnd, message, wp, lp, id, data uintptr) uintptr 
 		return 0
 	}
 	if message == 0x0082 { // WM_NCDESTROY
-		taskbarComctl32.NewProc("RemoveWindowSubclass").Call(hwnd, taskbarContextMenuProc, id)
+		taskbarProcRemoveWindowSubclass.Call(hwnd, taskbarContextMenuProc, id)
 	}
-	r, _, _ := taskbarComctl32.NewProc("DefSubclassProc").Call(hwnd, message, wp, lp)
+	r, _, _ := taskbarProcDefSubclassProc.Call(hwnd, message, wp, lp)
 	return r
 }
 
 // Install on our own host, on its UI thread, before it becomes Explorer's child.
 func guardTaskbarContextMenu(hwnd uintptr) error {
-	ok, _, _ := taskbarComctl32.NewProc("SetWindowSubclass").Call(hwnd, taskbarContextMenuProc, 1, 0)
+	ok, _, _ := taskbarProcSetWindowSubclass.Call(hwnd, taskbarContextMenuProc, 1, 0)
 	if ok == 0 {
 		return fmt.Errorf("cannot isolate taskbar context menu")
 	}
@@ -60,11 +98,11 @@ func startTaskbarLyricsMonitor(deliver func(Placement)) func() {
 	go func() {
 		runtime.LockOSThread()
 		defer runtime.UnlockOSThread()
-		hr, _, _ := taskbarOle32.NewProc("CoInitializeEx").Call(0, 0)
+		hr, _, _ := taskbarProcCoInitializeEx.Call(0, 0)
 		if int32(hr) < 0 {
 			return
 		}
-		defer taskbarOle32.NewProc("CoUninitialize").Call()
+		defer taskbarProcCoUninitialize.Call()
 		ticker := time.NewTicker(time.Second)
 		defer ticker.Stop()
 		for {
@@ -97,31 +135,31 @@ func startTaskbarLyricsMonitor(deliver func(Placement)) func() {
 
 func FindChild(parent uintptr, name string) uintptr {
 	text, _ := syscall.UTF16PtrFromString(name)
-	h, _, _ := taskbarUser32.NewProc("FindWindowExW").Call(parent, 0, uintptr(unsafe.Pointer(text)), 0)
+	h, _, _ := taskbarProcFindWindowExW.Call(parent, 0, uintptr(unsafe.Pointer(text)), 0)
 	return h
 }
 func taskbarRect(hwnd uintptr) (taskbarNativeRect, bool) {
 	var r taskbarNativeRect
-	ok, _, _ := taskbarUser32.NewProc("GetWindowRect").Call(hwnd, uintptr(unsafe.Pointer(&r)))
+	ok, _, _ := taskbarProcGetWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&r)))
 	return r, ok != 0 && r.right > r.left && r.bottom > r.top
 }
 
 func readTaskbarLyricsPlacement() (Placement, error) {
 	class, _ := syscall.UTF16PtrFromString("Shell_TrayWnd")
-	root, _, _ := taskbarUser32.NewProc("FindWindowW").Call(uintptr(unsafe.Pointer(class)), 0)
+	root, _, _ := taskbarProcFindWindowW.Call(uintptr(unsafe.Pointer(class)), 0)
 	if root == 0 {
 		return Placement{}, fmt.Errorf("Explorer taskbar unavailable")
 	}
-	visible, _, _ := taskbarUser32.NewProc("IsWindowVisible").Call(root)
+	visible, _, _ := taskbarProcIsWindowVisible.Call(root)
 	rootRect, hasRootRect := taskbarRect(root)
-	monitor, _, _ := taskbarUser32.NewProc("MonitorFromWindow").Call(root, 2)
+	monitor, _, _ := taskbarProcMonitorFromWindow.Call(root, 2)
 	var info struct {
 		size          uint32
 		monitor, work taskbarNativeRect
 		flags         uint32
 	}
 	info.size = uint32(unsafe.Sizeof(info))
-	hasMonitor, _, _ := taskbarUser32.NewProc("GetMonitorInfoW").Call(monitor, uintptr(unsafe.Pointer(&info)))
+	hasMonitor, _, _ := taskbarProcGetMonitorInfoW.Call(monitor, uintptr(unsafe.Pointer(&info)))
 	if visible == 0 || !hasRootRect || hasMonitor == 0 || max(int32(0), min(rootRect.bottom, info.monitor.bottom)-max(rootRect.top, info.monitor.top))*2 < rootRect.bottom-rootRect.top {
 		return Placement{}, fmt.Errorf("taskbar is hidden or collapsed")
 	}
@@ -130,7 +168,7 @@ func readTaskbarLyricsPlacement() (Placement, error) {
 		csd                                 [128]uint16
 	}
 	version.size = uint32(unsafe.Sizeof(version))
-	status, _, _ := syscall.NewLazyDLL("ntdll.dll").NewProc("RtlGetVersion").Call(uintptr(unsafe.Pointer(&version)))
+	status, _, _ := taskbarProcRtlGetVersion.Call(uintptr(unsafe.Pointer(&version)))
 	if status != 0 {
 		return Placement{}, fmt.Errorf("cannot identify taskbar version")
 	}
@@ -149,11 +187,11 @@ func readTaskbarLyricsPlacement() (Placement, error) {
 		return Placement{}, fmt.Errorf("horizontal taskbar unavailable")
 	}
 	var client taskbarNativeRect
-	okay, _, _ := taskbarUser32.NewProc("GetClientRect").Call(parent, uintptr(unsafe.Pointer(&client)))
+	okay, _, _ := taskbarProcGetClientRect.Call(parent, uintptr(unsafe.Pointer(&client)))
 	if okay == 0 || client.right <= 0 || client.bottom <= 0 {
 		return Placement{}, fmt.Errorf("taskbar has no client area")
 	}
-	dpi, _, _ := taskbarUser32.NewProc("GetDpiForWindow").Call(parent)
+	dpi, _, _ := taskbarProcGetDpiForWindow.Call(parent)
 	if dpi == 0 {
 		dpi = 96
 	}
@@ -182,7 +220,7 @@ func taskbarUsesLeftAlignment(build uint32) bool {
 	var value uint32
 	size := uint32(4)
 	key := int32(-2147483647)
-	r, _, _ := syscall.NewLazyDLL("advapi32.dll").NewProc("RegGetValueW").Call(uintptr(key), uintptr(unsafe.Pointer(path)), uintptr(unsafe.Pointer(name)), 0x10, 0, uintptr(unsafe.Pointer(&value)), uintptr(unsafe.Pointer(&size)))
+	r, _, _ := taskbarProcRegGetValueW.Call(uintptr(key), uintptr(unsafe.Pointer(path)), uintptr(unsafe.Pointer(name)), 0x10, 0, uintptr(unsafe.Pointer(&value)), uintptr(unsafe.Pointer(&size)))
 	return r == 0 && value == 0
 }
 
@@ -194,25 +232,25 @@ func TaskbarUsesDarkTheme() bool {
 	var value uint32
 	size := uint32(4)
 	key := int32(-2147483647)
-	r, _, _ := syscall.NewLazyDLL("advapi32.dll").NewProc("RegGetValueW").Call(uintptr(key), uintptr(unsafe.Pointer(path)), uintptr(unsafe.Pointer(name)), 0x10, 0, uintptr(unsafe.Pointer(&value)), uintptr(unsafe.Pointer(&size)))
+	r, _, _ := taskbarProcRegGetValueW.Call(uintptr(key), uintptr(unsafe.Pointer(path)), uintptr(unsafe.Pointer(name)), 0x10, 0, uintptr(unsafe.Pointer(&value)), uintptr(unsafe.Pointer(&size)))
 	return r != 0 || value == 0
 }
 func taskbarGetStyle(hwnd uintptr, index int32) uintptr {
-	v, _, _ := taskbarUser32.NewProc("GetWindowLongPtrW").Call(hwnd, uintptr(index))
+	v, _, _ := taskbarProcGetWindowLongPtrW.Call(hwnd, uintptr(index))
 	return v
 }
 func taskbarSetStyle(hwnd uintptr, index int32, value uintptr) {
-	taskbarUser32.NewProc("SetWindowLongPtrW").Call(hwnd, uintptr(index), value)
+	taskbarProcSetWindowLongPtrW.Call(hwnd, uintptr(index), value)
 }
 func taskbarAwareness(hwnd uintptr) uintptr {
-	context, _, _ := taskbarUser32.NewProc("GetWindowDpiAwarenessContext").Call(hwnd)
-	awareness, _, _ := taskbarUser32.NewProc("GetAwarenessFromDpiAwarenessContext").Call(context)
+	context, _, _ := taskbarProcGetWindowDpiAwarenessContext.Call(hwnd)
+	awareness, _, _ := taskbarProcGetAwarenessFromDpiAwarenessContext.Call(context)
 	return awareness
 }
 
 func placeTaskbarLyricsWindow(w *mygo.Window, p Placement) error {
 	hwnd := w.NativeHandle()
-	valid, _, _ := taskbarUser32.NewProc("IsWindow").Call(p.Parent)
+	valid, _, _ := taskbarProcIsWindow.Call(p.Parent)
 	if hwnd == 0 || valid == 0 || p.Width <= 0 || p.Height <= 0 {
 		return fmt.Errorf("taskbar placement unavailable")
 	}
@@ -220,15 +258,15 @@ func placeTaskbarLyricsWindow(w *mygo.Window, p Placement) error {
 	if taskbarAwareness(hwnd) != taskbarAwareness(p.Parent) {
 		return fmt.Errorf("taskbar DPI awareness differs from application")
 	}
-	parent, _, _ := taskbarUser32.NewProc("GetAncestor").Call(hwnd, 1)
+	parent, _, _ := taskbarProcGetAncestor.Call(hwnd, 1)
 	attaching := parent != p.Parent
 	if attaching {
 		if err := guardTaskbarContextMenu(hwnd); err != nil {
 			return err
 		}
-		taskbarUser32.NewProc("SetWindowPos").Call(hwnd, ^uintptr(1), 0, 0, 0, 0, 0x1|0x2|0x10)
-		taskbarUser32.NewProc("SetParent").Call(hwnd, p.Parent)
-		parent, _, _ = taskbarUser32.NewProc("GetAncestor").Call(hwnd, 1)
+		taskbarProcSetWindowPos.Call(hwnd, ^uintptr(1), 0, 0, 0, 0, 0x1|0x2|0x10)
+		taskbarProcSetParent.Call(hwnd, p.Parent)
+		parent, _, _ = taskbarProcGetAncestor.Call(hwnd, 1)
 		if parent != p.Parent {
 			return fmt.Errorf("Explorer rejected lyrics child")
 		}
@@ -241,7 +279,7 @@ func placeTaskbarLyricsWindow(w *mygo.Window, p Placement) error {
 	// native rectangle, in parent-client coordinates, rather than saved DIPs.
 	current, haveBounds := taskbarRect(hwnd)
 	var origin struct{ x, y int32 }
-	taskbarUser32.NewProc("ClientToScreen").Call(p.Parent, uintptr(unsafe.Pointer(&origin)))
+	taskbarProcClientToScreen.Call(p.Parent, uintptr(unsafe.Pointer(&origin)))
 	changed := !haveBounds || int(current.left-origin.x) != p.X || int(current.top-origin.y) != p.Y || int(current.right-current.left) != p.Width || int(current.bottom-current.top) != p.Height
 	flags := uintptr(0x10) // SWP_NOACTIVATE
 	if attaching {
@@ -250,12 +288,12 @@ func placeTaskbarLyricsWindow(w *mygo.Window, p Placement) error {
 	if !changed && !attaching {
 		// Explorer may insert a XAML host in front of an unchanged child. Repair
 		// sibling order without resizing the surface or requesting another frame.
-		previous, _, _ := taskbarUser32.NewProc("GetWindow").Call(hwnd, 3)
+		previous, _, _ := taskbarProcGetWindow.Call(hwnd, 3)
 		if previous == 0 {
 			return nil
 		}
 		var previousProcess uint32
-		taskbarUser32.NewProc("GetWindowThreadProcessId").Call(previous, uintptr(unsafe.Pointer(&previousProcess)))
+		taskbarProcGetWindowThreadProcessId.Call(previous, uintptr(unsafe.Pointer(&previousProcess)))
 		// The cover and lyrics are intentionally sibling windows. Do not make
 		// them raise each other once per monitor sample.
 		if previousProcess == uint32(os.Getpid()) {
@@ -263,7 +301,7 @@ func placeTaskbarLyricsWindow(w *mygo.Window, p Placement) error {
 		}
 		flags |= 0x1 | 0x2 // SWP_NOSIZE | SWP_NOMOVE
 	}
-	ok, _, err := taskbarUser32.NewProc("SetWindowPos").Call(hwnd, 0, uintptr(p.X), uintptr(p.Y), uintptr(p.Width), uintptr(p.Height), flags)
+	ok, _, err := taskbarProcSetWindowPos.Call(hwnd, 0, uintptr(p.X), uintptr(p.Y), uintptr(p.Width), uintptr(p.Height), flags)
 	if ok == 0 {
 		return fmt.Errorf("position taskbar lyrics: %w", err)
 	}
@@ -286,7 +324,7 @@ func placeTaskbarLyricsCover(w *mygo.Window, p Placement) error {
 	style := taskbarGetStyle(hwnd, -20)
 	if style&0x80000 == 0 { // WS_EX_LAYERED
 		taskbarSetStyle(hwnd, -20, style|0x80000)
-		ok, _, err := taskbarUser32.NewProc("SetLayeredWindowAttributes").Call(hwnd, 0, 255, 2)
+		ok, _, err := taskbarProcSetLayeredWindowAttributes.Call(hwnd, 0, 255, 2)
 		if ok == 0 {
 			return fmt.Errorf("composite taskbar cover: %w", err)
 		}
@@ -294,9 +332,9 @@ func placeTaskbarLyricsCover(w *mygo.Window, p Placement) error {
 	// Repairing Explorer's bridge can raise the main lyric child above us.
 	// Only the main child yields to siblings in this process; its cover must
 	// stay above it so WS_CLIPSIBLINGS never cuts out the cover surface.
-	previous, _, _ := taskbarUser32.NewProc("GetWindow").Call(hwnd, 3)
+	previous, _, _ := taskbarProcGetWindow.Call(hwnd, 3)
 	if previous != 0 {
-		ok, _, err := taskbarUser32.NewProc("SetWindowPos").Call(hwnd, 0, 0, 0, 0, 0, 0x1|0x2|0x10)
+		ok, _, err := taskbarProcSetWindowPos.Call(hwnd, 0, 0, 0, 0, 0, 0x1|0x2|0x10)
 		if ok == 0 {
 			return fmt.Errorf("order taskbar cover: %w", err)
 		}
@@ -306,12 +344,12 @@ func placeTaskbarLyricsCover(w *mygo.Window, p Placement) error {
 
 func detachTaskbarLyricsWindow(w *mygo.Window) {
 	hwnd := w.NativeHandle()
-	valid, _, _ := taskbarUser32.NewProc("IsWindow").Call(hwnd)
+	valid, _, _ := taskbarProcIsWindow.Call(hwnd)
 	if valid == 0 {
 		return
 	}
-	taskbarUser32.NewProc("SetParent").Call(hwnd, 0)
-	taskbarComctl32.NewProc("RemoveWindowSubclass").Call(hwnd, taskbarContextMenuProc, 1)
+	taskbarProcSetParent.Call(hwnd, 0)
+	taskbarProcRemoveWindowSubclass.Call(hwnd, taskbarContextMenuProc, 1)
 	taskbarSetStyle(hwnd, -16, (taskbarGetStyle(hwnd, -16)&^0x40000000)|0x80000000)
 	taskbarSetStyle(hwnd, -20, taskbarGetStyle(hwnd, -20)|0x80|0x08000000)
 }
@@ -369,7 +407,7 @@ func taskbarProperty(object *taskbarCOMObject, id int) (taskbarVariant, error) {
 	return value, nil
 }
 func taskbarClearVariant(v *taskbarVariant) {
-	taskbarOleaut32.NewProc("VariantClear").Call(uintptr(unsafe.Pointer(v)))
+	taskbarProcVariantClear.Call(uintptr(unsafe.Pointer(v)))
 }
 func taskbarCondition(refs *taskbarCOMReferences, automation *taskbarCOMObject, id int, kind uint16, value uint64) (*taskbarCOMObject, error) {
 	v := taskbarVariant{kind: kind, value: [2]uint64{value}}
@@ -414,7 +452,7 @@ func taskbarOccupiedBounds(taskbar uintptr, bounds taskbarNativeRect) ([]Interva
 	clsid := taskbarGUID{0xFF48DBA4, 0x60EF, 0x4201, [8]byte{0xAA, 0x87, 0x54, 0x10, 0x3E, 0xEF, 0x59, 0x4E}}
 	iid := taskbarGUID{0x30CBE57D, 0xD9D0, 0x452A, [8]byte{0xAB, 0x13, 0x7A, 0xC5, 0xAC, 0x48, 0x25, 0xEE}}
 	var automation *taskbarCOMObject
-	hr, _, _ := taskbarOle32.NewProc("CoCreateInstance").Call(uintptr(unsafe.Pointer(&clsid)), 0, 1, uintptr(unsafe.Pointer(&iid)), uintptr(unsafe.Pointer(&automation)))
+	hr, _, _ := taskbarProcCoCreateInstance.Call(uintptr(unsafe.Pointer(&clsid)), 0, 1, uintptr(unsafe.Pointer(&iid)), uintptr(unsafe.Pointer(&automation)))
 	if _, err := refs.own(automation, hr); err != nil {
 		return nil, err
 	}
@@ -424,7 +462,7 @@ func taskbarOccupiedBounds(taskbar uintptr, bounds taskbarNativeRect) ([]Interva
 		return nil, err
 	}
 	var process uint32
-	taskbarUser32.NewProc("GetWindowThreadProcessId").Call(taskbar, uintptr(unsafe.Pointer(&process)))
+	taskbarProcGetWindowThreadProcessId.Call(taskbar, uintptr(unsafe.Pointer(&process)))
 	if process == 0 {
 		return nil, fmt.Errorf("taskbar process unavailable")
 	}
@@ -474,20 +512,20 @@ func taskbarOccupiedBounds(taskbar uintptr, bounds taskbarNativeRect) ([]Interva
 			return nil
 		}
 		array := uintptr(value.value[0])
-		dims, _, _ := taskbarOleaut32.NewProc("SafeArrayGetDim").Call(array)
+		dims, _, _ := taskbarProcSafeArrayGetDim.Call(array)
 		var lo, hi int32
-		hr, _, _ := taskbarOleaut32.NewProc("SafeArrayGetLBound").Call(array, 1, uintptr(unsafe.Pointer(&lo)))
+		hr, _, _ := taskbarProcSafeArrayGetLBound.Call(array, 1, uintptr(unsafe.Pointer(&lo)))
 		if int32(hr) < 0 || dims != 1 {
 			return fmt.Errorf("invalid taskbar rectangle")
 		}
-		hr, _, _ = taskbarOleaut32.NewProc("SafeArrayGetUBound").Call(array, 1, uintptr(unsafe.Pointer(&hi)))
+		hr, _, _ = taskbarProcSafeArrayGetUBound.Call(array, 1, uintptr(unsafe.Pointer(&hi)))
 		if int32(hr) < 0 || hi-lo != 3 {
 			return fmt.Errorf("invalid taskbar rectangle length")
 		}
 		var coordinates [4]float64
 		for i := range coordinates {
 			index := lo + int32(i)
-			hr, _, _ = taskbarOleaut32.NewProc("SafeArrayGetElement").Call(array, uintptr(unsafe.Pointer(&index)), uintptr(unsafe.Pointer(&coordinates[i])))
+			hr, _, _ = taskbarProcSafeArrayGetElement.Call(array, uintptr(unsafe.Pointer(&index)), uintptr(unsafe.Pointer(&coordinates[i])))
 			if int32(hr) < 0 {
 				return fmt.Errorf("unreadable taskbar rectangle")
 			}
@@ -558,18 +596,18 @@ func taskbarForeignOccupiedBounds(taskbar uintptr, bounds taskbarNativeRect, exp
 	for len(parents) > 0 {
 		parent := parents[len(parents)-1]
 		parents = parents[:len(parents)-1]
-		child, _, _ := taskbarUser32.NewProc("GetWindow").Call(parent, 5) // GW_CHILD
+		child, _, _ := taskbarProcGetWindow.Call(parent, 5) // GW_CHILD
 		for child != 0 {
 			parents = append(parents, child)
 			var process uint32
-			taskbarUser32.NewProc("GetWindowThreadProcessId").Call(child, uintptr(unsafe.Pointer(&process)))
-			visible, _, _ := taskbarUser32.NewProc("IsWindowVisible").Call(child)
+			taskbarProcGetWindowThreadProcessId.Call(child, uintptr(unsafe.Pointer(&process)))
+			visible, _, _ := taskbarProcIsWindowVisible.Call(child)
 			if visible != 0 && process != 0 && process != explorer && process != currentProcess {
 				if rect, ok := taskbarRect(child); ok && rect.left < bounds.right && rect.right > bounds.left && rect.top < bounds.bottom && rect.bottom > bounds.top {
 					occupied = append(occupied, Interval{int(rect.left - bounds.left), int(rect.right - bounds.left)})
 				}
 			}
-			child, _, _ = taskbarUser32.NewProc("GetWindow").Call(child, 2) // GW_HWNDNEXT
+			child, _, _ = taskbarProcGetWindow.Call(child, 2) // GW_HWNDNEXT
 		}
 	}
 	return occupied

@@ -317,12 +317,13 @@ func button(c *ui.Context, d Deps, tr *qqmusic.Track, size float32, color ui.Col
 		AskPrograms(d, []int64{tr.ProgramID})
 	}
 	liked := IsLiked(d, tr)
+	likedFill := likedColor(d, tr, surface)
 	icon, label := appui.IconHeart, "喜欢"
 	if notched {
 		icon = appui.IconHeartNotch
 	}
 	if liked {
-		icon, color, label = appui.IconHeartFill, likedColor(d, tr), "取消喜欢"
+		icon, color, label = appui.IconHeartFill, likedFill, "取消喜欢"
 		if notched {
 			icon = appui.IconHeartNotchFill
 		}
@@ -344,7 +345,7 @@ func button(c *ui.Context, d Deps, tr *qqmusic.Track, size float32, color ui.Col
 		Toggle(d, tr)
 	}
 	if !burst.IsZero() {
-		start, accent := *burst, theme.Accent(d.Palette.Dark, 9)
+		start, accent := *burst, likedFill.Alpha(1)
 		wrap.DrawOver(func(p *ui.Painter, r ui.Rect) {
 			if drawBurst(p, r, size, p.Now().Sub(start), accent) {
 				p.AnimationFrame()
@@ -355,7 +356,14 @@ func button(c *ui.Context, d Deps, tr *qqmusic.Track, size float32, color ui.Col
 }
 
 // likedColor is the filled heart's color, the same for both platforms.
-func likedColor(d Deps, tr *qqmusic.Track) ui.Color {
+// likedColor is the heart's fill: white over artwork, whose covers any hue
+// may clash with, and the accent elsewhere.
+func likedColor(d Deps, tr *qqmusic.Track, surface []appui.ButtonSurface) ui.Color {
+	for _, s := range surface {
+		if s == appui.MediaSurface {
+			return ui.Hex("#ffffff")
+		}
+	}
 	return theme.Accent(d.Palette.Dark, 9)
 }
 
