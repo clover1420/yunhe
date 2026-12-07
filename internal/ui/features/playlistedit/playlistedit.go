@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -94,13 +95,19 @@ func Saved(d Deps, id int64) *qqmusic.Playlist {
 
 // LoadMine loads the playlists the listener uid made and saved.
 func LoadMine(d Deps, uid int64) {
+	LoadMineWithRefresh(d, uid, false)
+}
+
+// LoadMineWithRefresh loads them again unless what is cached is fresh, which
+// force skips when a playlist changed.
+func LoadMineWithRefresh(d Deps, uid int64, force bool) {
 	var cache *player.Cache
 	if d.Cache != nil {
 		cache = d.Cache()
 	}
 	go func() {
 		if cache != nil {
-			if made, saved, ok := cache.LookupUserPlaylists(uid); ok {
+			if made, saved, at, ok := cache.LookupUserPlaylistsAt(uid); ok {
 				for _, p := range made {
 					qqmusic.RememberOwnedPlaylist(p.ID)
 				}
@@ -109,6 +116,9 @@ func LoadMine(d Deps, uid int64) {
 						*d.Mine, *d.Saved = made, saved
 					}
 				})
+				if !force && !at.IsZero() && time.Since(at) < 10*time.Minute {
+					return
+				}
 			}
 		}
 		load := qqmusic.UserPlaylists
@@ -132,7 +142,7 @@ func Changed(d Deps, id int64) {
 	d.Invalidate(id)
 	d.ReloadPlaylist(id)
 	if p := d.Profile(); p != nil {
-		LoadMine(d, p.UserID)
+		LoadMineWithRefresh(d, p.UserID, true)
 	}
 }
 

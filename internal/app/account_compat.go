@@ -41,6 +41,7 @@ func init() { applyLoginProfile = (*app).signedIn }
 // home page for whoever is listening.
 func (a *app) boot() {
 	a.homeLoading = true
+	a.redraw()
 	a.startAccountRestore(true)
 }
 
@@ -113,6 +114,7 @@ func (a *app) signedIn(prof *qqmusic.Profile) {
 	}
 	a.mine, a.saved, a.recPlaylists = nil, nil, nil
 	a.likedQQ = nil
+	a.homeCache = homeCacheState{}
 	a.likeGen, a.programLikeGen = nil, nil
 	a.clearSongShelves()
 	a.likedPrograms, a.askedPrograms = nil, nil

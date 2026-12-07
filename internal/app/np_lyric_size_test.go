@@ -43,6 +43,9 @@ func TestNowPlayingLyricSizeInput(t *testing.T) {
 	if !ok {
 		t.Fatal("cannot target the current lyric")
 	}
+	if err := tt.Click("歌词字号"); err != nil {
+		t.Fatal(err)
+	}
 	if err := tt.Click("歌词字号增大"); err != nil {
 		t.Fatal(err)
 	}
@@ -73,6 +76,9 @@ func TestNowPlayingLyricSizeInput(t *testing.T) {
 	b := lyricSizeTestApp()
 	b.settings = restored
 	bt := lyricSizeTester(b, 1200, 800)
+	if err := bt.Click("歌词字号"); err != nil {
+		t.Fatal(err)
+	}
 	if !bt.HasText("120%") {
 		t.Fatal("the buttons did not show the saved size")
 	}
@@ -124,6 +130,9 @@ func TestNowPlayingLyricSizeKeepsCurrentLine(t *testing.T) {
 	if !ok {
 		t.Fatal("cannot target the current later lyric")
 	}
+	if err := tt.Click("歌词字号"); err != nil {
+		t.Fatal(err)
+	}
 	for range 10 {
 		if err := tt.Click("歌词字号增大"); err != nil {
 			t.Fatal(err)
@@ -136,7 +145,8 @@ func TestNowPlayingLyricSizeKeepsCurrentLine(t *testing.T) {
 		t.Fatalf("the buttons did not reach the largest lyric size: %v", lyricsFontSize(&a.settings))
 	}
 	after, ok := tt.Find("第07句歌词")
-	if !ok || math.Abs(float64(after.Y-before.Y)) > 3 {
+	beforeMid, afterMid := before.Y+before.H/2, after.Y+after.H/2
+	if !ok || math.Abs(float64(afterMid-beforeMid)) > 3 {
 		t.Fatalf("resizing lost the current reading position: before=%v after=%v found=%v", before, after, ok)
 	}
 	if err := tt.Click("第07句歌词"); err != nil {

@@ -111,27 +111,29 @@ func (a *app) npBusy() bool {
 }
 
 func (a *app) paneTab(c *ui.Context, i int, label string) {
-	b := ui.ButtonBase(c.Key(i)).Padding(6, 14).Radius(999).FocusRing(false).Label(label)
-	bg, fg := ui.Transparent, white.Alpha(0.55)
-	if a.npPane == i {
-		bg, fg = veil(3), white
+	b := ui.ButtonBase(c.Key(i)).Height(30).Padding(0, 4).AlignItems(ui.Center).Justify(ui.Center).FocusRing(false).Label(label)
+	selected := a.npPane == i
+	fg := white.Alpha(0.46)
+	weight := 500
+	switch {
+	case selected:
+		fg, weight = white, 600
+	case b.Hovered() || b.FocusVisible():
+		fg = white.Alpha(0.84)
 	}
-	if b.Hovered() || b.FocusVisible() {
-		bg, fg = veil(2), veil(12)
-		if a.npPane == i {
-			bg = veil(4)
-		}
-	}
-	if b.Pressed() {
-		bg, fg = veil(5), white
-	}
-	motion := ui.Animation{Duration: 140 * time.Millisecond}
-	b.Background(b.AnimateColor("bg", bg, motion))
+	motion := ui.Animation{Duration: 180 * time.Millisecond}
 	fg = b.AnimateColor("fg", fg, motion)
-	b.Children(func() {
-		ui.Text(c, label).FontSize(13).FontWeight(600).TextColor(fg)
-	})
+	indScale := b.AnimateTo("ind-scale", 0.4+0.6*b2f(selected), motion)
+	indAlpha := b.AnimateTo("ind-alpha", b2f(selected), motion)
 	if b.Clicked() {
 		a.choosePane(i)
 	}
+	b.Children(func() {
+		ui.Text(c, label).FontSize(13).FontWeight(weight).TextColor(fg)
+		// A short rule under the tab chosen, growing in as it is.
+		ui.Row(c).Absolute().Left(0).Right(0).Bottom(0).Height(2).Justify(ui.Center).PassThrough().Children(func() {
+			ui.Box(c).Width(16).Height(2).Radius(1).Background(white.Alpha(0.92)).
+				TransformOrigin(0.5, 1).Scale(indScale, 1).Opacity(indAlpha)
+		})
+	})
 }

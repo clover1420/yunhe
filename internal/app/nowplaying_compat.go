@@ -53,6 +53,7 @@ func (a *app) nowplayingDeps() nowplaying.Deps {
 		Settings:          &a.settings,
 		Art:               a.art,
 		NpScrub:           &a.npScrub,
+		Bars:              &a.rowBars,
 		NowPlaying:        &a.nowPlaying,
 		Open:              &a.npOpen,
 		Motion:            &a.npMotion,
@@ -132,7 +133,7 @@ func (a *app) nowplayingDeps() nowplaying.Deps {
 }
 
 func (a *app) lyricsPane(c *ui.Context, tr *qqmusic.Track, h float32) {
-	nowplaying.LyricsPane(c, a.nowplayingDeps(), tr, h)
+	nowplaying.LyricsPane(c, a.nowplayingDeps(), tr, h, nil)
 }
 
 func (a *app) queuePane(c *ui.Context) {

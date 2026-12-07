@@ -125,6 +125,8 @@ type app struct {
 	homeLoading   bool
 	homeGen       int       // the home request the answers belong to
 	homeAt        time.Time // when what the home page shows was asked for
+	homeCache     homeCacheState
+	homeWriter    homeCacheWriter
 	square        squareState
 
 	playlists       map[int64]*qqmusic.Playlist
@@ -356,9 +358,10 @@ func Run() error {
 	useInstallData()
 	useUpdateMirrors()
 	a := &app{
-		playlists: map[int64]*qqmusic.Playlist{},
-		loadingPl: map[int64]bool{},
-		plErr:     map[int64]string{},
+		homeLoading: true,
+		playlists:   map[int64]*qqmusic.Playlist{},
+		loadingPl:   map[int64]bool{},
+		plErr:       map[int64]string{},
 
 		likedCoverAsked: map[int64]bool{},
 		artists:         map[int64]*artistData{},

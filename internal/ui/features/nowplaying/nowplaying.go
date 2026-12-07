@@ -46,6 +46,7 @@ type Deps struct {
 	Settings *settings.Settings
 	Art      *art.Cache
 	NpScrub  *transport.State
+	Bars     *transport.Bar
 
 	NowPlaying    *bool
 	Open          *bool
@@ -323,22 +324,13 @@ func body(c *ui.Context, d Deps, tr *qqmusic.Track, art *art.Artwork, accent ui.
 	}
 	{
 		m := d.Motion
-		// The top strip drags the window; the chevron closes the view,
-		// showing only while the pointer is in the window, as the pane tabs do.
-		m.Rise(ui.Row(c).Height(d.TopBar(c)).Justify(ui.Center).AlignItems(ui.Center).DragWindow(), 0).Children(func() {
-			Reveal(ui.Box(c.Key("close-reveal")), pointerIn).Children(func() {
-				if collapseButton(c.Key("close")).Clicked() {
-					*d.NowPlaying = false
-				}
-			})
-		})
+		// One bar over the whole view: the chevron closes it on the left,
+		// the tabs sit centered, and the pane's own tool on the right. It
+		// drags the window, and shows while the pointer is in it.
+		Header(c, d, w, pointerIn)
 		if *d.Pane == PaneStage {
 			// The stage takes the whole view: the lyrics are the show, the
 			// controls a slim bar at the foot.
-			m.Rise(Fade(Reveal(TabsRow(c, w, d.TopBar(c)), pointerIn), CalmFade(calm)), 0).Children(func() {
-				d.PaneTabs(c)
-				stageStyleButton(c, d)
-			})
 			Stage(c, d, tr, accent)
 			stageBar(c, d, tr, art, accent, calm)
 			return
@@ -350,7 +342,6 @@ func body(c *ui.Context, d Deps, tr *qqmusic.Track, art *art.Artwork, accent ui.
 		}
 		if *d.Pane == PaneAnalysis {
 			// The analysis takes the whole view too.
-			m.Rise(Fade(Reveal(TabsRow(c, w, d.TopBar(c)), pointerIn), CalmFade(calm)), 0).Children(func() { d.PaneTabs(c) })
 			AnalysisPane(c, d, tr, art, accent, w, h)
 			return
 		}
@@ -417,10 +408,12 @@ func body(c *ui.Context, d Deps, tr *qqmusic.Track, art *art.Artwork, accent ui.
 		// lower, clear of the tabs.
 		ui.Row(c.Key("np-row")).Grow(1).Padding(32, padX, foot, padX).Gap(npGapX(w)).AlignItems(ui.Stretch).Children(func() {
 			var coverTop float32
+			var coverEl ui.Element
 			var infoEl ui.Element
 			hasInfo := false
 			npCover := func(size float32) {
-				m.Morph(c, ui.Box(c.Key("cover-morph")).Size(size, size).AlignSelf(ui.Start)).Children(func() {
+				coverEl = ui.Box(c.Key("cover-morph")).Size(size, size).AlignSelf(ui.Start)
+				m.Morph(c, coverEl).Children(func() {
 					Cover(c, pl, d.CoverState, d.Motion, tr, art, size)
 				})
 			}
@@ -538,15 +531,6 @@ func body(c *ui.Context, d Deps, tr *qqmusic.Track, art *art.Artwork, accent ui.
 						playerbar.VolumeSlider(c, d.Volume, d.MutedFrom, pl, white.Alpha(0.7), white.Alpha(0.18), 180, appui.MediaSurface)
 					})
 				}), 4)
-				// The lyrics' size sits under the volume, as cloudy has it,
-				// and folds away with the rest as the view calms.
-				m.Rise(Fold(c, d, "np-lyric-tools", calm, func() {
-					if *d.Pane == PaneLyrics {
-						ui.Row(c.Key("np-lyric-tools")).Justify(ui.Center).Margin(6, 0, 10, 0).Children(func() {
-							LyricsSizeButton(c, d)
-						})
-					}
-				}), 4)
 				// How tall what plays and what goes under it came out awake,
 				// for the cover's sizes in the next frame.
 				end := ui.Box(c.Key("np-end")).Height(0).LayoutBounds().Y
@@ -571,7 +555,7 @@ func body(c *ui.Context, d Deps, tr *qqmusic.Track, art *art.Artwork, accent ui.
 				// flow, never over it. It stays put as the view calms.
 				b := pane.LayoutBounds()
 				if b.H > 0 && coverTop > 0 && calm == 0 {
-					if top := max(coverTop-b.Y, TabsHeight+8); top != *d.PaneTop {
+					if top := max(coverTop-b.Y, 16); top != *d.PaneTop {
 						*d.PaneTop = top
 						c.AnimationFrame()
 					}
@@ -583,7 +567,12 @@ func body(c *ui.Context, d Deps, tr *qqmusic.Track, art *art.Artwork, accent ui.
 				ui.Box(c).Height(pane.AnimateTo("pane-top", *d.PaneTop, ui.Animation{Duration: 300 * time.Millisecond, Ease: ui.EaseInOut}))
 				switch *d.Pane {
 				case PaneLyrics:
-					LyricsPane(c, d, tr, h)
+					LyricsPane(c, d, tr, h, func() float32 {
+						if r := coverEl.LayoutBounds(); r.H > 0 {
+							return max(80, r.H*0.5)
+						}
+						return 0
+					})
 				case PaneComments:
 					CommentsPane(c, d)
 				case PaneProgram:
@@ -595,12 +584,57 @@ func body(c *ui.Context, d Deps, tr *qqmusic.Track, art *art.Artwork, accent ui.
 				}
 			})
 		})
-		// Over the row, not under it: the cover grows out of the bar's own
-		// place as Now Playing opens, and would otherwise pass over the tabs.
-		m.Rise(Fade(Reveal(TabsRow(c, w, bar), pointerIn), CalmFade(calm)), 0).Children(func() {
-			d.PaneTabs(c)
-		})
 	}
+}
+
+// npToolSurface styles a top bar tool: weightless at rest, a soft
+// translucent wash under the pointer, pressed or open, and its text bright.
+func npToolSurface(c *ui.Context, b ui.Element, open bool) {
+	bg, fg := ui.Transparent, white.Alpha(0.65)
+	if b.Hovered() || b.FocusVisible() {
+		bg, fg = white.Alpha(0.09), white
+	}
+	if b.Pressed() {
+		bg = white.Alpha(0.14)
+	}
+	if open {
+		bg, fg = white.Alpha(0.14), white
+	}
+	motion := ui.Animation{Duration: 140 * time.Millisecond}
+	b.Background(b.AnimateColor("tool-bg", bg, motion)).TextColor(b.AnimateColor("tool-fg", fg, motion))
+}
+
+// Header is the single bar over Now Playing: the chevron closes the view on
+// the left, clear of the window's own buttons; the tabs sit centered over
+// the window; and the pane's own tool sits on the right, clear of the
+// buttons too. The bar drags the window, and shows with the pointer.
+func Header(c *ui.Context, d Deps, w float32, pointerIn bool) {
+	bar := d.TopBar(c)
+	tb := c.TitleBar()
+	gap := float32(22)
+	if w < 960 {
+		gap = 14
+	}
+	ui.Box(c.Key("np-header")).Absolute().Top(0).Left(0).Right(0).Height(bar).DragWindow().Children(func() {
+		Reveal(ui.Box(c.Key("np-header-controls")).Absolute().Top(0).Left(0).Right(0).Bottom(0).PassThrough(), pointerIn).Children(func() {
+			ui.Row(c).Absolute().Top(0).Bottom(0).Left(max(16, tb.Left+12)).AlignItems(ui.Center).Children(func() {
+				if collapseButton(c.Key("close")).Clicked() {
+					*d.NowPlaying = false
+				}
+			})
+			ui.Row(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Justify(ui.Center).AlignItems(ui.Center).PassThrough().Children(func() {
+				ui.Row(c.Key("tabs")).Gap(gap).AlignItems(ui.Center).Children(func() { d.PaneTabs(c) })
+			})
+			ui.Row(c).Absolute().Top(0).Bottom(0).Right(max(16, tb.Right+12)).AlignItems(ui.Center).Children(func() {
+				switch *d.Pane {
+				case PaneLyrics:
+					LyricsSizeTrigger(c, d)
+				case PaneStage:
+					stageStyleButton(c, d)
+				}
+			})
+		})
+	})
 }
 
 // npMaxWidth is how wide the cover and the pane beside it go, at most.
@@ -662,15 +696,6 @@ func collapseButton(c *ui.Context) ui.Element {
 	appui.MediaFeedback(b, theme.Veil(10))
 	b.Children(func() { ui.Icon(c, appui.IconDown).Size(20, 20) })
 	return b
-}
-
-// TabsRow is the row of Now Playing's tabs, in the same place for every
-// pane, so that they stay put going from one to another: at the top, level
-// with the cover's left. They start from the left, so that only the last,
-// the comments, moves as its count changes.
-func TabsRow(c *ui.Context, w, top float32) ui.Element {
-	return ui.Row(c.Key("tabs")).Absolute().Top(top).Left(npSideX(w)).Right(npSideX(w)).
-		Height(TabsHeight).Gap(6).AlignItems(ui.Center)
 }
 
 // Reveal fades e in while the pointer is in the window, and out when it

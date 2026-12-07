@@ -1,12 +1,12 @@
 package nowplaying
 
 import (
-	"math"
-	"time"
-
+	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 
 	"lilt/internal/core/settings"
+	"lilt/internal/ui/base/appui"
+	"lilt/internal/ui/base/theme"
 )
 
 const (
@@ -24,73 +24,94 @@ func LyricsFontSize(s *settings.Settings) float64 {
 	return min(LyricsFontSizeMax, max(LyricsFontSizeMin, s.LyricsFontSize))
 }
 
-// LyricsSizeButton sets the size the lyrics are read in, as cloudy has it:
-// a small A, the percentage of the default, and a large A in one capsule
-// under the volume, with the lyrics themselves as the preview. Each step is
-// kept at once, so there is nothing to dismiss.
-func LyricsSizeButton(c *ui.Context, d Deps) {
-	current := LyricsFontSize(d.Settings)
-	set := func(next float64) {
-		next = min(LyricsFontSizeMax, max(LyricsFontSizeMin, next))
-		if next == current {
-			return
-		}
-		current = next
-		d.Settings.LyricsFontSize = next
+// LyricsSizeTrigger opens the size the lyrics are read in, from the top bar:
+// a slider between two A's, with the lyrics themselves as the preview. Each
+// step is kept at once, so there is nothing to dismiss.
+func LyricsSizeTrigger(c *ui.Context, d Deps) {
+	open := d.LyricsSizeOpen
+	m := ui.MenuBase(c.Key("lyrics-size"), open)
+	b := m.Trigger.Height(30).Padding(0, 9).Shrink(0).Radius(999).AlignItems(ui.Center).
+		Justify(ui.Center).FocusRing(false).Label("歌词字号").Tooltip("歌词字号")
+	npToolSurface(c, b, *open)
+	b.Children(func() { ui.Text(c, "Aa").FontSize(13).FontWeight(600).LetterSpacing(-0.2) })
+	m.Popup(func(panel ui.Element) {
+		value := LyricsFontSize(d.Settings)
+		panel.AttachTo(b, ui.AnchorBottomEnd, ui.AnchorTopEnd).Margin(10, 0, 0, 0).
+			Width(252).Padding(16, 16, 12, 16).Gap(12).Radius(14).Material(glass.Blur{Radius: 28}).
+			Background(theme.Neutral(true, 2).Alpha(0.94)).Border(0.5, white.Alpha(0.16)).
+			Shadow(0, 14, 36, -6, theme.Shade(8)).TextColor(white).Label("歌词字号")
+		panel.Children(func() {
+			ui.Row(c).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, "歌词字号").FontSize(12.5).FontWeight(600).TextColor(white.Alpha(0.92)).Grow(1)
+				ui.Textf(c, "%.0f%%", value/LyricsFontSizeDefault*100).FontSize(11.5).FontWeight(600).FontFeatures("tnum").
+					TextColor(white.Alpha(0.78)).Background(white.Alpha(0.09)).Padding(2, 8).Radius(999)
+			})
+			ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
+				smaller := ui.ButtonBase(c.Key("smaller")).Radius(6).FocusRing(false).Label("歌词字号减小")
+				appui.MediaFeedback(smaller, white.Alpha(0.42))
+				smaller.Children(func() { ui.Text(c, "A").FontSize(11).FontWeight(600) })
+				if smaller.Clicked() {
+					setLyricsFontSize(d, value-3)
+				}
+				lyricsSizeSlider(c, d, value)
+				larger := ui.ButtonBase(c.Key("larger")).Radius(6).FocusRing(false).Label("歌词字号增大")
+				appui.MediaFeedback(larger, white.Alpha(0.76))
+				larger.Children(func() { ui.Text(c, "A").FontSize(16).FontWeight(600) })
+				if larger.Clicked() {
+					setLyricsFontSize(d, value+3)
+				}
+			})
+			ui.Box(c).Height(0.5).Background(white.Alpha(0.08))
+			reset := ui.ButtonBase(c.Key("reset")).Padding(5, 9).Margin(0, 0, 0, -9).
+				AlignSelf(ui.Start).Radius(8).FocusRing(false).Label("恢复歌词字号")
+			appui.MediaFeedback(reset, white.Alpha(0.68))
+			reset.Children(func() { ui.Text(c, "恢复默认").FontSize(12).FontWeight(500) })
+			if reset.Clicked() {
+				setLyricsFontSize(d, LyricsFontSizeDefault)
+			}
+		})
+	})
+}
+
+// setLyricsFontSize keeps a new size for the lyrics, between what the
+// controls offer, and tells the app to save it.
+func setLyricsFontSize(d Deps, size float64) {
+	d.Settings.LyricsFontSize = min(LyricsFontSizeMax, max(LyricsFontSizeMin, size))
+	if d.LyricsSizeChanged != nil {
+		d.LyricsSizeChanged(true)
+	}
+}
+
+// lyricsSizeSlider sets the lyrics' size between the smallest and largest,
+// and keeps each step.
+func lyricsSizeSlider(c *ui.Context, d Deps, current float64) {
+	const knob, track = float32(15), float32(4)
+	value := current
+	s := ui.SliderBase(c, &value, LyricsFontSizeMin, LyricsFontSizeMax).Grow(1).Height(28).
+		PaddingX(knob / 2).Cursor(ui.CursorPointer).FocusRing(false).Label("调整歌词字号")
+	if s.Changed() {
+		d.Settings.LyricsFontSize = value
 		if d.LyricsSizeChanged != nil {
 			d.LyricsSizeChanged(true)
 		}
 	}
-	fade := ui.Animation{Duration: 120 * time.Millisecond}
-	group := ui.Row(c.Key("lyric-size")).Height(32).Padding(2).Radius(999).AlignItems(ui.Center).
-		Background(white.Alpha(0.04))
-	group.Children(func() {
-		// Every chip keeps its width, whatever it says: one that changed
-		// would move the ones beside it from under the pointer.
-		chip := func(key, label string, wide float32, body func(fg ui.Color)) ui.Element {
-			b := ui.ButtonBase(c.Key(key)).Size(wide, 26).Radius(999).Center().FocusRing(false).
-				Label(label).Tooltip(label)
-			bg, fg := ui.Transparent, white.Alpha(0.55)
-			if b.Hovered() {
-				bg, fg = white.Alpha(0.1), white
-			}
-			b.Background(b.AnimateColor("bg", bg, fade))
-			fg = b.AnimateColor("fg", fg, fade)
-			b.Children(func() { body(fg) })
-			return b
+	s.Draw(func(p *ui.Painter, r ui.Rect) {
+		fraction := float32((value - LyricsFontSizeMin) / (LyricsFontSizeMax - LyricsFontSizeMin))
+		fill := white.Alpha(0.86)
+		if s.Hovered() || s.Pressed() || s.FocusVisible() {
+			fill = white
 		}
-		smaller := chip("smaller", "歌词字号减小", 30, func(fg ui.Color) {
-			ui.Text(c, "A").FontSize(11).FontWeight(600).TextColor(fg)
-		})
-		if smaller.Clicked() {
-			set(current - 3)
+		left, width := r.X+knob/2, r.W-knob
+		x, y := left+width*fraction, r.Y+r.H/2
+		p.Fill(ui.Rect{X: left, Y: y - track/2, W: width, H: track}, white.Alpha(0.16), track/2)
+		defFrac := float32((LyricsFontSizeDefault - LyricsFontSizeMin) / (LyricsFontSizeMax - LyricsFontSizeMin))
+		defX := left + width*defFrac
+		p.Fill(ui.Rect{X: defX - 1.5, Y: y - 1.5, W: 3, H: 3}, white.Alpha(0.35), 1.5)
+		p.Fill(ui.Rect{X: left, Y: y - track/2, W: x - left, H: track}, fill, track/2)
+		if s.Hovered() || s.Pressed() || s.FocusVisible() {
+			halo := knob + 6
+			p.Fill(ui.Rect{X: x - halo/2, Y: y - halo/2, W: halo, H: halo}, white.Alpha(0.16), halo/2)
 		}
-		scale := chip("scale", "恢复歌词字号", 54, func(fg ui.Color) {
-			ui.Textf(c, "%d%%", int(math.Round(current/LyricsFontSizeDefault*100))).FontSize(12).FontFeatures("tnum").TextColor(fg)
-		})
-		scale.Tooltip("滚动滚轮微调字号，点击恢复 100%")
-		scale.HandleInput(func(ev ui.InputEvent) bool {
-			if ev.Kind != ui.InputScroll {
-				return false
-			}
-			switch {
-			case ev.DY > 0:
-				set(current - 1)
-			case ev.DY < 0:
-				set(current + 1)
-			default:
-				return false
-			}
-			return true
-		})
-		if scale.Clicked() {
-			set(LyricsFontSizeDefault)
-		}
-		larger := chip("larger", "歌词字号增大", 30, func(fg ui.Color) {
-			ui.Text(c, "A").FontSize(16).FontWeight(600).TextColor(fg)
-		})
-		if larger.Clicked() {
-			set(current + 3)
-		}
+		p.Fill(ui.Rect{X: x - knob/2, Y: y - knob/2, W: knob, H: knob}, white, knob/2)
 	})
 }

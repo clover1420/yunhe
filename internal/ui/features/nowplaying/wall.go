@@ -104,8 +104,8 @@ func (l wallLayout) shows(i int, off ui.Point, w, h, top, foot float32) bool {
 // WallPane fills Now Playing with the wall, the song playing over it and
 // the controls along its foot.
 func WallPane(c *ui.Context, d Deps, tr *qqmusic.Track, coverArt *art.Artwork, accent ui.Color, w, h float32, pointerIn bool) {
-	// The song starts below the shared row of tabs.
-	top := d.TopBar(c) + TabsHeight
+	// The song starts below the shared top bar.
+	top := d.TopBar(c) + 6
 	songH := min(max(h*0.36, 200), 320)
 	// The wall goes on under the foot of the song, into the frost; at
 	// rest, its first row is clear of the frost and its last of the
@@ -133,7 +133,6 @@ func WallPane(c *ui.Context, d Deps, tr *qqmusic.Track, coverArt *art.Artwork, a
 		})
 	wallSong(c, d, tr, coverArt, top, songH)
 	wallBar(c, d, accent)
-	m.Rise(Reveal(TabsRow(c, w, d.TopBar(c)), pointerIn), 0).Children(func() { d.PaneTabs(c) })
 }
 
 // wallSong is the song playing, over the wall: its cover, which breathes

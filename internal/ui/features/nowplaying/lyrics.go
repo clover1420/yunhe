@@ -42,7 +42,7 @@ func lyricWordWake(line lyrics.Line, position time.Duration) time.Duration {
 // LyricsPane shows the lyrics of the song playing, the line sung lit, and
 // brings it a third of the way down as it changes. Under a hot comment they
 // nearly go, as Now Playing keeps it.
-func LyricsPane(c *ui.Context, d Deps, tr *qqmusic.Track, h float32) {
+func LyricsPane(c *ui.Context, d Deps, tr *qqmusic.Track, h float32, anchor func() float32) {
 	pl := d.Player
 	lines, loaded := pl.Lyrics()
 	ly := Lyrics{Player: pl, Settings: d.Settings, Scroll: d.LyricScroll, Glide: d.LyricGlide, At: d.LyricAt, Glow: d.GlowColor}
@@ -60,7 +60,7 @@ func LyricsPane(c *ui.Context, d Deps, tr *qqmusic.Track, h float32) {
 			}
 			ui.Text(c, "纯音乐，请欣赏").FontSize(24).FontWeight(700).TextColor(white.Alpha(0.4))
 		})
-		d.QuietCard(c, dim, h*0.18)
+		d.QuietCard(c, dim, max(80, h*0.24))
 		return
 	}
 	pos := pl.Position()
@@ -90,15 +90,15 @@ func LyricsPane(c *ui.Context, d Deps, tr *qqmusic.Track, h float32) {
 	// frame, so following uses the new geometry rather than a previous pass.
 	resized := !(*d.LyricSizeAt).IsZero() && (*d.LyricSizeAt).Equal(c.Now())
 
-	scroll := ui.Scroll(c.Key("lyrics")).Grow(1).TrackScroll(d.LyricScroll).Padding(0, 8, h*0.5, 0)
+	scroll := ui.Scroll(c.Key("lyrics")).Grow(1).TrackScroll(d.LyricScroll).Padding(64, 8, h*0.55, 0)
 	dim, quiet := d.QuietShown(c, scroll, tr, lines, loaded)
 	if dim > 0.98 {
 		// Under the hot comment, gone, not drawn faint.
 		scroll.Invisible()
 	}
-	defer d.QuietCard(c, dim, h*0.18)
+	defer d.QuietCard(c, dim, max(80, h*0.24))
 	ly.Font, ly.Browse = font, d.LyricBrowse
-	TimedLines(c, ly, scroll, lines, pos, cur, lag, LinesStyle{Font: font, Size: size, TranslationSize: 17 * size / LyricsFontSizeDefault, Weight: 800, LineHeight: 1.25, Quiet: quiet, Center: d.Settings.CenterLyrics(), Blur: d.Settings.BlurLyrics(), Relayout: resized || resumed}, nil)
+	TimedLines(c, ly, scroll, lines, pos, cur, lag, LinesStyle{Font: font, Size: size, TranslationSize: 17 * size / LyricsFontSizeDefault, Weight: 800, LineHeight: 1.25, Quiet: quiet, Center: d.Settings.CenterLyrics(), Blur: d.Settings.BlurLyrics(), Relayout: resized || resumed, Anchor: anchor}, nil)
 }
 
 // lyricStep steps the glide of the lyrics or captions, and leaves the line
@@ -199,6 +199,9 @@ type LinesStyle struct {
 	Relayout        bool // wait for the new size's committed bounds before following
 	Center          bool // center the lines, rather than starting them at the left
 	Blur            bool // blur the lines other than the one sung, the farther the more
+	// Anchor is where the line sung comes to rest, from the top of the
+	// scroll; zero keeps it a third of the way down.
+	Anchor func() float32
 }
 
 // TimedLines fills scroll with lines that follow the track playing at
@@ -206,6 +209,32 @@ type LinesStyle struct {
 // it changes, but none with cur -1 before the first; a click on one seeks
 // to it. The lines are held back by lag, how far the glide to the line
 // lit has still to go (Glide). foot, if set, follows the lines.
+// lyricLineOpacity sets the line sung at full brightness, the lines just
+// sung or to come a little less, and the farther ones fainter.
+func lyricLineOpacity(i, cur int) float32 {
+	if cur < 0 {
+		return 0.34
+	}
+	switch d := i - cur; {
+	case d == 0:
+		return 1
+	case d == -1:
+		return 0.22
+	case d == -2:
+		return 0.16
+	case d < -2:
+		return 0.12
+	case d == 1:
+		return 0.40
+	case d == 2:
+		return 0.30
+	case d == 3:
+		return 0.23
+	default:
+		return 0.18
+	}
+}
+
 func TimedLines(c *ui.Context, l Lyrics, scroll ui.Element, lines []lyrics.Line, pos time.Duration, cur int, lag float32, st LinesStyle, foot func()) {
 	pl := l.Player
 	if st.Font == "" {
@@ -222,23 +251,24 @@ func TimedLines(c *ui.Context, l Lyrics, scroll ui.Element, lines []lyrics.Line,
 		allowHover = hoverfx.ScrollAllowed(c, scroll, l.Scroll.Y+lag)
 	}
 	scroll.Children(func() {
-		col := ui.Column(c).Gap(6).Translate(0, -lag)
+		col := ui.Column(c).Gap(4).Translate(0, -lag)
 		if st.Center {
 			// The lines, as wide as the view, center in it.
 			col.AlignItems(ui.Center)
 		}
 		col.Children(func() {
 			for i, line := range lines {
-				b := ui.ButtonBase(c.Key(i)).Column().AlignItems(align).Padding(10, 12).Radius(14).Gap(6).FocusRing(false).Label(line.Text)
+				pad, gap := max(float32(6), st.Size*0.25), max(float32(3), st.Size*0.14)
+				b := ui.ButtonBase(c.Key(i)).Column().AlignItems(align).Padding(pad, 0).Gap(gap).FocusRing(false).Label(line.Text)
 				on := i == cur
-				alpha := float32(0.28)
+				alpha := lyricLineOpacity(i, cur)
 				switch {
 				case on:
 					alpha = 1
 				case b.Pressed():
 					alpha = 0.88
 				case b.FocusVisible() || (allowHover && b.Hovered()):
-					alpha = 0.72
+					alpha = 0.76
 				}
 				// Other lines blur the farther they are from the one sung,
 				// as the perspective lyrics always did.
@@ -253,7 +283,7 @@ func TimedLines(c *ui.Context, l Lyrics, scroll ui.Element, lines []lyrics.Line,
 					// Nearly gone under a hot comment.
 					alpha *= QuietFaded
 				}
-				scale := float32(0.94)
+				scale := float32(0.93)
 				if on {
 					scale = 1
 				}
@@ -261,7 +291,7 @@ func TimedLines(c *ui.Context, l Lyrics, scroll ui.Element, lines []lyrics.Line,
 				if st.Center {
 					origin = 0.5
 				}
-				b.TransformOrigin(origin, 0.5).AnimatePose(ui.Pose{Scale: scale}, ui.Animation{Spring: ui.SpringOptions{Duration: 600 * time.Millisecond, Bounce: 0.1}})
+				b.TransformOrigin(origin, 0.5).AnimatePose(ui.Pose{Scale: scale}, ui.Animation{Spring: ui.SpringOptions{Duration: 520 * time.Millisecond, Bounce: 0.08}})
 				b.Children(func() {
 					// The line fades as a pose, in frames that only paint, rather
 					// than building the view at the display's rate as it does.
@@ -322,7 +352,14 @@ func TimedLines(c *ui.Context, l Lyrics, scroll ui.Element, lines []lyrics.Line,
 		if lb.H <= 0 || box.H <= 0 {
 			return 0, false
 		}
-		return min(max(0, lb.Y-box.Y+l.Scroll.Y-box.H*0.3), l.Scroll.MaxY), true
+		anchor := box.H * 0.36
+		if st.Anchor != nil {
+			if y := st.Anchor(); y > 0 {
+				anchor = y
+			}
+		}
+		rowCenter := lb.Y - box.Y + l.Scroll.Y + lb.H*0.5
+		return min(max(0, rowCenter-anchor), l.Scroll.MaxY), true
 	}
 	if l.Browse != nil && *l.Browse && !st.Quiet {
 		y, _ := followY()

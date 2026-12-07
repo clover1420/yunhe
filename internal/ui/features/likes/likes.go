@@ -355,16 +355,10 @@ func button(c *ui.Context, d Deps, tr *qqmusic.Track, size float32, color ui.Col
 	return wrap
 }
 
-// likedColor is the filled heart's color, the same for both platforms.
-// likedColor is the heart's fill: white over artwork, whose covers any hue
-// may clash with, and the accent elsewhere.
+// likedColor is the filled heart's color, the same for both platforms and
+// over artwork alike: red, as a heart is.
 func likedColor(d Deps, tr *qqmusic.Track, surface []appui.ButtonSurface) ui.Color {
-	for _, s := range surface {
-		if s == appui.MediaSurface {
-			return ui.Hex("#ffffff")
-		}
-	}
-	return theme.Accent(d.Palette.Dark, 9)
+	return ui.Hex("#ff3b30")
 }
 
 // burstColors are the confetti's colors, around the heart's red.

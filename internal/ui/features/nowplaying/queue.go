@@ -8,11 +8,13 @@ import (
 	"lilt/internal/ui/base/appui"
 	"lilt/internal/ui/base/hoverfx"
 	"lilt/internal/ui/base/theme"
+	"lilt/internal/ui/base/transport"
 )
 
 // QueueDeps are what the queue's list needs of the app it draws in.
 type QueueDeps struct {
 	Player         *player.Player
+	Bars           *transport.Bar
 	Cover          func(*ui.Context, string, int, float32, float32) ui.Element
 	ArtistLinks    func(*ui.Context, *qqmusic.Track, ui.Color, ui.Color, ...bool) ui.Element
 	SongItems      func(*qqmusic.Track, int64) func(*ui.Menu)
@@ -29,7 +31,7 @@ func QueuePane(c *ui.Context, d Deps) {
 }
 
 func queueDeps(d Deps) QueueDeps {
-	return QueueDeps{Player: d.Player, Cover: d.Cover, ArtistLinks: d.ArtistLinks, SongItems: d.SongItems, QueueSongItems: d.QueueSongItems}
+	return QueueDeps{Player: d.Player, Bars: d.Bars, Cover: d.Cover, ArtistLinks: d.ArtistLinks, SongItems: d.SongItems, QueueSongItems: d.QueueSongItems}
 }
 
 // QueueTracks shares playback and menus between the page and its floating queue.
@@ -65,18 +67,44 @@ func QueueTracks(c *ui.Context, q QueueDeps, list *ui.ListState, lastAt *int, p 
 		row := ui.ButtonBase(c.Key(i)).Height(58).PaddingX(10).Gap(14).Radius(14).AlignItems(ui.Center).FocusRing(false).Label(tr.Name).
 			ContextMenu(menu)
 		hovered := allowHover && row.Hovered()
-		glide.Background(row, p, playing, hovered)
+		if playing {
+			// The row playing shows through the cover's backdrop as frosted
+			// white, not the accent green, which would clash with it.
+			bg := white.Alpha(0.12)
+			switch {
+			case row.Pressed():
+				bg = white.Alpha(0.2)
+			case hovered:
+				bg = white.Alpha(0.16)
+			}
+			row.Background(bg)
+		} else {
+			glide.Background(row, p, playing, hovered)
+		}
 		revealed := hoverfx.RowReveal(c, row, hovered)
 		if !tr.Playable() {
 			row.Opacity(0.4)
 		}
 		row.Children(func() {
 			coverSlot := ui.Box(c).Size(42, 42).Shrink(0)
-			overlayAlpha := coverSlot.AnimateTo("play-overlay", hoverfx.BoolFloat(revealed && tr.Playable()), ui.Animation{Duration: hoverfx.RowFadeDuration})
+			iconAlpha := coverSlot.AnimateTo("play-overlay", hoverfx.BoolFloat(revealed && tr.Playable()), ui.Animation{Duration: hoverfx.RowFadeDuration})
+			barsAlpha := coverSlot.AnimateTo("bars-overlay", hoverfx.BoolFloat(playing && !revealed && tr.Playable()), ui.Animation{Duration: hoverfx.RowFadeDuration})
 			coverSlot.Children(func() {
 				q.Cover(c, tr.Album.PicURL, 96, 42, 7)
-				if overlayAlpha > 0.01 {
-					ui.Box(c).Absolute().Fill().Radius(7).Center().Background(theme.Shade(5)).Opacity(overlayAlpha).PassThrough().Children(func() {
+				if barsAlpha > 0.01 && q.Bars != nil {
+					ui.Box(c).Absolute().Fill().Radius(7).Center().Background(theme.Shade(5)).Opacity(barsAlpha).PassThrough().Children(func() {
+						ui.Box(c).Size(16, 14).Draw(func(p *ui.Painter, r ui.Rect) {
+							lv, live := pl.Levels()
+							q.Bars.Step(p.Now(), lv, live)
+							transport.DrawBars(p, r, q.Bars, 4, theme.Paper, 2.5)
+							if live || q.Bars.Group(0, player.Bands) > 0.01 {
+								p.AnimationFrame()
+							}
+						})
+					})
+				}
+				if iconAlpha > 0.01 {
+					ui.Box(c).Absolute().Fill().Radius(7).Center().Background(theme.Shade(5)).Opacity(iconAlpha).PassThrough().Children(func() {
 						icon := appui.IconPlay
 						if playing && pl.Playing() {
 							icon = appui.IconPause
@@ -86,7 +114,11 @@ func QueueTracks(c *ui.Context, q QueueDeps, list *ui.ListState, lastAt *int, p 
 				}
 			})
 			ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-				ui.Text(c, tr.Name).FontSize(14).FontWeight(600).SingleLine()
+				weight := 600
+				if playing {
+					weight = 700
+				}
+				ui.Text(c, tr.Name).FontSize(14).FontWeight(weight).SingleLine()
 				q.ArtistLinks(c, tr, p.Muted, p.Text).FontSize(12.5).SingleLine()
 			})
 			ui.Text(c, appui.Clock(tr.Length())).FontSize(12).FontFeatures("tnum").TextColor(p.Faint)

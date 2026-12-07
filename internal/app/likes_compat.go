@@ -82,6 +82,18 @@ func (a *app) likesDeps() likes.Deps {
 		OpenLogin:      a.openLogin,
 		ShowMain:       a.showMain,
 		AfterSongLike: func() {
+			// Keep the hearts as they now are, so the next start has them
+			// at once.
+			if a.pl != nil && a.pl.Cache != nil && a.profile != nil {
+				ids := make([]int64, 0, len(a.likedQQ))
+				for id, on := range a.likedQQ {
+					if on {
+						ids = append(ids, id)
+					}
+				}
+				cache, uid := a.pl.Cache, a.profile.UserID
+				a.homeWriter.submit(func() { cache.KeepLikedIDs(uid, ids) })
+			}
 			// The liked songs' playlist changed: load it anew when shown,
 			// on QQ Music and on NetEase alike.
 			for _, lists := range [][]qqmusic.Playlist{a.mine, a.neMine} {

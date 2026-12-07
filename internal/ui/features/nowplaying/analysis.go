@@ -523,7 +523,7 @@ func analysisScale(w, h, top float32) float32 {
 // AnalysisPane fills Now Playing with the analysis of tr playing.
 func AnalysisPane(c *ui.Context, d Deps, tr *qqmusic.Track, coverArt *art.Artwork, accent ui.Color, w, h float32) {
 	pl := d.Player
-	top := d.TopBar(c) + TabsHeight + 16
+	top := d.TopBar(c) + 16
 	s := analysisScale(w, h, top)
 	// Set by the height, it takes the width the window has to spare.
 	W := max(anW, min(anWMost, (w-96)/s))

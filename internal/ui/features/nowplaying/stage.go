@@ -362,15 +362,11 @@ func stageStyleButton(c *ui.Context, d Deps) {
 		}
 	}
 	m := ui.MenuBase(c.Key("stage-style"), d.StageStyleOpen)
-	b := m.Trigger.Padding(6, 10, 6, 14).Shrink(0).Radius(999).Gap(4).AlignItems(ui.Center).
+	b := m.Trigger.Height(30).Padding(0, 9).Shrink(0).Radius(999).Gap(4).AlignItems(ui.Center).
 		FocusRing(false).Label("律动效果").Tooltip("律动效果")
-	if w, _ := c.Size(); w < 1000 {
-		b.Padding(6, 8)
-	}
-	appui.MediaFeedback(b, theme.Veil(8))
+	npToolSurface(c, b, *d.StageStyleOpen)
 	angle := float32(0)
 	if *d.StageStyleOpen {
-		b.Background(theme.Veil(2)).TextColor(theme.Paper)
 		angle = 180
 	}
 	b.Children(func() {

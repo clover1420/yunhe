@@ -1,8 +1,11 @@
 package app
 
 import (
+	"time"
+
 	"github.com/egoist/mygo/ui"
 
+	"lilt/internal/media/player"
 	"lilt/internal/media/qqmusic"
 )
 
@@ -150,7 +153,28 @@ var readLikedIDs = qqmusic.LikedIDs
 
 // loadLiked loads the listener's liked songs.
 func (a *app) loadLiked(uid int64) {
+	var cache *player.Cache
+	if a.pl != nil {
+		cache = a.pl.Cache
+	}
 	go func() {
+		if cache != nil {
+			if ids, at, ok := cache.LookupLikedIDs(uid); ok {
+				a.post(func() {
+					if a.profile != nil && a.profile.UserID == uid && a.likedQQ == nil {
+						liked := make(map[int64]bool, len(ids))
+						for _, id := range ids {
+							liked[id] = true
+						}
+						a.likedQQ = liked
+						a.rebuildLiked()
+					}
+				})
+				if !at.IsZero() && time.Since(at) < 10*time.Minute {
+					return
+				}
+			}
+		}
 		ids, err := readLikedIDs(uid)
 		a.post(func() {
 			if err != nil || a.profile == nil || a.profile.UserID != uid {
@@ -163,6 +187,10 @@ func (a *app) loadLiked(uid int64) {
 			}
 			a.likedQQ = liked
 			a.rebuildLiked()
+			if cache != nil {
+				snapshot := append([]int64(nil), ids...)
+				a.homeWriter.submit(func() { cache.KeepLikedIDs(uid, snapshot) })
+			}
 		})
 	}()
 }
