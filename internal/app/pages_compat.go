@@ -57,6 +57,7 @@ func (a *app) dailyDeps() pages.DailyDeps {
 		Login:       a.openLogin,
 		Open:        func(r navigation.Route) { a.open(r) },
 		HomeLoading: a.homeLoading,
+		Date:        a.dailyCardDate,
 		Centered:    a.centered,
 		LoadHome:    a.loadHome,
 		Skeleton: func(c *ui.Context, header func(*ui.Context)) {
@@ -200,6 +201,7 @@ func (a *app) dailyCard(c *ui.Context, now time.Time) {
 }
 
 func (a *app) dailyPage(c *ui.Context) {
+	a.watchDailyRollover()
 	pages.DailyPage(c, a.dailyDeps())
 }
 
@@ -897,7 +899,10 @@ func (a *app) playlistDeps() pages.PlaylistDeps {
 	}
 }
 
-func (a *app) homePage(c *ui.Context)   { pages.HomePage(c, a.homeDeps()) }
+func (a *app) homePage(c *ui.Context) {
+	a.watchDailyRollover()
+	pages.HomePage(c, a.homeDeps())
+}
 func (a *app) chartsPage(c *ui.Context) { pages.ChartsPage(c, a.chartsDeps()) }
 func (a *app) playlistPage(c *ui.Context) {
 	pages.PlaylistPage(c, a.playlistDeps(), a.route.ID)

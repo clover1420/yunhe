@@ -26,7 +26,7 @@ func stageBar(c *ui.Context, d Deps, tr *qqmusic.Track, coverArt *art.Artwork, a
 				}
 				m.Rise(ui.Row(c).Shrink(1).MinWidth(0).Gap(12).AlignItems(ui.Center), 3).Children(func() {
 					ui.Column(c).Shrink(1).MinWidth(0).Gap(2).Children(func() {
-						ui.Text(c, tr.Name).FontSize(14).FontWeight(700).SingleLine()
+						appui.MusicText(c, tr.Name).FontSize(14).FontWeight(700).SingleLine()
 						d.ArtistLinks(c, tr, white.Alpha(0.55), white).FontSize(12).SingleLine()
 					})
 					d.Like(c.Key("like"), tr, 17, white.Alpha(0.6), appui.MediaSurface)

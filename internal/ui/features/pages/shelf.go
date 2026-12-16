@@ -228,8 +228,8 @@ func SongShelfRow(c *ui.Context, d ShelfDeps, shelf *qqmusic.SongShelf, i int, a
 				if current {
 					name = theme.Accent(p.Dark, 11)
 				}
-				ui.Text(c, tr.Name).FontSize(13.5).FontWeight(500).TextColor(name).SingleLine()
-				ui.Text(c, tr.ArtistNames()).FontSize(12).TextColor(p.Muted).SingleLine()
+				appui.MusicText(c, tr.Name).FontSize(13.5).FontWeight(500).TextColor(name).SingleLine()
+				appui.MusicText(c, tr.ArtistNames()).FontSize(12).TextColor(p.Muted).SingleLine()
 			})
 		})
 		rowLikeButton(c, d.Liked(tr), revealed, func() {

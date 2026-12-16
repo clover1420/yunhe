@@ -433,7 +433,7 @@ func body(c *ui.Context, d Deps, tr *qqmusic.Track, art *art.Artwork, accent ui.
 					if r := pl.Radio(); r != "" {
 						d.RadioChip(c, r)
 					}
-					ui.Text(c, tr.Name).FontSize(titleSize).FontWeight(700).LetterSpacing(-0.3).SingleLine()
+					appui.MusicText(c, tr.Name).FontSize(titleSize).FontWeight(700).LetterSpacing(-0.3).SingleLine()
 					d.ArtistLinks(c, tr, white.Alpha(0.6), white, true).FontSize(15).SingleLine()
 				}
 				switch {

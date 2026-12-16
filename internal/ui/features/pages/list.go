@@ -158,9 +158,9 @@ func TrackRows(c *ui.Context, d ListDeps, key any, state *ListState, tracks []qq
 					if playing {
 						name = p.Accent
 					}
-					spans := []ui.Span{{Text: tr.Name, Weight: 500, Color: name}}
+					spans := []ui.Span{appui.MusicSpan(c, ui.Span{Text: tr.Name, Weight: 500, Color: name})}
 					if len(tr.Alias) > 0 {
-						spans = append(spans, ui.Span{Text: "（" + tr.Alias[0] + "）", Color: p.Faint})
+						spans = append(spans, appui.MusicSpan(c, ui.Span{Text: "（" + tr.Alias[0] + "）", Color: p.Faint}))
 					}
 					ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 						ui.RichText(c, spans...).FontSize(14).SingleLine().Shrink(1).MinWidth(0)

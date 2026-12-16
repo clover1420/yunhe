@@ -87,6 +87,7 @@ type DailyDeps struct {
 	Open        func(navigation.Route)
 
 	HomeLoading    bool
+	Date           func(time.Time) time.Time
 	Centered       func(*ui.Context, string, func())
 	LoadHome       func()
 	Skeleton       func(*ui.Context, func(*ui.Context))
@@ -100,7 +101,15 @@ type DailyDeps struct {
 // it; on wide pages the first picks are listed between. Under the pointer
 // the covers fan and the record slides out, turning; while the day's songs
 // play it turns on, and grooves ripple out from it across the card.
+func dailyDate(d DailyDeps, now time.Time) time.Time {
+	if d.Date != nil {
+		return d.Date(now)
+	}
+	return now
+}
+
 func DailyCard(c *ui.Context, d DailyDeps, now time.Time, allowHover bool) {
+	now = dailyDate(d, now)
 	songs := d.Daily
 	if len(songs) == 0 {
 		return
@@ -584,7 +593,7 @@ func DailyPicks(c *ui.Context, d DailyDeps, songs []qqmusic.Track, allowHover bo
 					}
 				})
 				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(1).Children(func() {
-					ui.Text(c, tr.Name).FontSize(13).FontWeight(600).MaxLines(1)
+					appui.MusicText(c, tr.Name).FontSize(13).FontWeight(600).MaxLines(1)
 					d.ArtistLinks(c, tr, theme.Paper.Alpha(0.64), theme.Paper).FontSize(11.5).MaxLines(1)
 				})
 			})
@@ -733,7 +742,7 @@ func DailyPage(c *ui.Context, d DailyDeps) {
 		d.Centered(c, "暂时没有推荐", d.LoadHome)
 		return
 	}
-	now := c.Now()
+	now := dailyDate(d, c.Now())
 	songs := d.Daily
 	header := func(c *ui.Context) {
 		p := d.Palette

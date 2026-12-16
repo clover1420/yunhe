@@ -125,11 +125,13 @@ func (d *Taskbar) present() {
 		return
 	}
 	d.LastError = ""
-	d.Visible = true
-	d.Win.Invalidate()
+	// Show the window before mounting the lyrics canvas so MyGo observes
+	// the visible window on its first frame instead of a hidden one.
 	if !d.Win.IsVisible() {
 		d.Win.ShowInactive()
 	}
+	d.Visible = true
+	d.Win.Invalidate()
 	d.SyncCoverWindow()
 }
 

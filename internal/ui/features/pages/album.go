@@ -115,7 +115,7 @@ func AlbumCard(c *ui.Context, d AlbumDeps, al *qqmusic.AlbumProfile) {
 		}
 		box.AnimatePose(lift, ui.Snappy)
 		box.Children(func() { CoverFill(c, d.Art, p, al.PicURL, 400, 10) })
-		ui.Text(c, al.Name).FontSize(13).FontWeight(500).MaxLines(2).LineHeight(1.35)
+		appui.MusicText(c, al.Name).FontSize(13).FontWeight(500).MaxLines(2).LineHeight(1.35)
 		var meta []string
 		if d.Route.Page != navigation.Artist {
 			meta = append(meta, al.ArtistNames())

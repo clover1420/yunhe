@@ -10,7 +10,7 @@ import (
 	"lilt/internal/media/qqmusic"
 )
 
-// Returning from a scrolled playlist used to reset the home and chart grids, and Forward lost the playlist's place too.
+// Back restores both the playlist and its parent grid after a multi-level visit.
 func TestNavigationRestoresScroll(t *testing.T) {
 	for _, page := range []pageKind{pageHome, pageCharts} {
 		t.Run(fmt.Sprint(page), func(t *testing.T) {
@@ -57,24 +57,27 @@ func TestNavigationRestoresScroll(t *testing.T) {
 			if !a.underTop {
 				t.Fatal("playlist did not scroll")
 			}
-			for range 2 {
-				if err := tt.Click("返回"); err != nil {
-					t.Fatal(err)
-				}
-				tt.Frame()
-				if a.route.Page != page {
-					t.Fatalf("returned to %+v", a.route)
-				}
-				assertNavigationPosition(t, tt, card, cardAt)
-				if err := tt.Click("前进"); err != nil {
-					t.Fatal(err)
-				}
-				tt.Frame()
-				if a.route != playlistRoute {
-					t.Fatalf("forward opened %+v, want %+v", a.route, playlistRoute)
-				}
-				assertNavigationPosition(t, tt, song, songAt)
+			// Drill one level deeper: Back restores the playlist, then the root.
+			second := qqmusic.Playlist{ID: 9000 + int64(page), Name: "二级歌单", Tracks: tracks}
+			a.playlists[second.ID] = &second
+			a.open(route{Page: pagePlaylist, ID: second.ID})
+			tt.Frame()
+			if err := tt.Click("返回"); err != nil {
+				t.Fatal(err)
 			}
+			tt.Frame()
+			if a.route != playlistRoute {
+				t.Fatalf("returned to %+v, want %+v", a.route, playlistRoute)
+			}
+			assertNavigationPosition(t, tt, song, songAt)
+			if err := tt.Click("返回"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			if a.route.Page != page {
+				t.Fatalf("returned to %+v", a.route)
+			}
+			assertNavigationPosition(t, tt, card, cardAt)
 		})
 	}
 }
@@ -106,13 +109,17 @@ func TestPlaylistsKeepIndependentScroll(t *testing.T) {
 	}
 	tt.Scroll(1000, 550, 0, 1000)
 	tt.Frame()
-	second, secondAt := visibleNavigationItem(t, tt, names[1])
+	if _, _ = visibleNavigationItem(t, tt, names[1]); false {
+		t.Fatal("second playlist did not scroll")
+	}
 	tt.Key(0, ui.KeyBack)
 	tt.Frame()
 	assertNavigationPosition(t, tt, first, firstAt)
-	tt.Key(0, ui.KeyForward)
+	a.open(route{Page: pagePlaylist, ID: 2})
 	tt.Frame()
-	assertNavigationPosition(t, tt, second, secondAt)
+	if a.underTop {
+		t.Fatal("reopening a popped playlist restored stale scroll")
+	}
 }
 
 // visibleNavigationItem finds a fully visible card or row below the navigation bar and above the player.

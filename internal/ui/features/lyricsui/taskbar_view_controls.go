@@ -65,7 +65,7 @@ func (d *Taskbar) ControlsView(c *ui.Context) {
 				avail = TaskbarControlsWidth - 220
 			}
 			info.Children(func() {
-				title := ui.Text(c, tr.Name).FontSize(14).FontWeight(600).LineHeight(1.15).SingleLine()
+				title := appui.MusicText(c, tr.Name).FontSize(14).FontWeight(600).LineHeight(1.15).SingleLine()
 				if singleLineOverflows(c, tr.Name, 14, 600, avail) {
 					title.Tooltip(tr.Name)
 				}

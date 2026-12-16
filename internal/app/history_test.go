@@ -8,7 +8,8 @@ import (
 	"lilt/internal/media/qqmusic"
 )
 
-// The side buttons of a mouse go back and forward between pages.
+// The side buttons of a mouse go back through secondary pages; root visits
+// drop the secondary history.
 func TestBackAndForward(t *testing.T) {
 	a := newTestApp()
 	a.settings = defaultSettings()
@@ -24,10 +25,10 @@ func TestBackAndForward(t *testing.T) {
 	if a.route != charts {
 		t.Fatalf("back went to %+v", a.route)
 	}
-	tt.Key(0, ui.KeyForward)
+	a.open(list)
 	tt.Frame()
 	if a.route != list {
-		t.Fatalf("forward went to %+v", a.route)
+		t.Fatalf("reopening went to %+v", a.route)
 	}
 
 	// Back closes Now Playing before it leaves the page under it.
@@ -40,13 +41,14 @@ func TestBackAndForward(t *testing.T) {
 		t.Fatalf("back with Now Playing open: open %v, page %+v", a.nowPlaying, a.route)
 	}
 
-	// A new page leaves nothing to go forward to.
+	// Switching root sidebar pages drops the secondary history.
 	tt.Key(0, ui.KeyBack)
 	tt.Frame()
-	a.open(route{Page: pageHome})
-	tt.Key(0, ui.KeyForward)
+	a.switchRoot(route{Page: pageCharts})
+	a.open(route{Page: pagePlaylist, ID: 42})
 	tt.Frame()
-	if a.route != (route{Page: pageHome}) {
-		t.Fatalf("forward after a new page went to %+v", a.route)
+	a.switchRoot(route{Page: pageHome})
+	if a.route != (route{Page: pageHome}) || len(a.history) != 0 {
+		t.Fatalf("root switch kept secondary history: route %+v history %v", a.route, a.history)
 	}
 }

@@ -243,8 +243,8 @@ func TestDeletePlaylist(t *testing.T) {
 	if a.editable(10) != nil {
 		t.Error("the sidebar still lists it")
 	}
-	if a.route.Page != pageCharts || len(a.history) != 0 || len(a.forward) != 0 {
-		t.Errorf("on %+v, history %v, forward %v; want the charts with nowhere to go", a.route, a.history, a.forward)
+	if a.route.Page != pageCharts || len(a.history) != 0 {
+		t.Errorf("on %+v, history %v; want the charts with nowhere to go", a.route, a.history)
 	}
 }
 
@@ -294,7 +294,6 @@ func TestUnfavoritePlaylist(t *testing.T) {
 			a.pl.Cue(a.playlists[20].Tracks)
 			a.route = route{Page: pagePlaylist, ID: 20}
 			a.history = []route{{Page: pageCharts}, a.route}
-			a.forward = []route{a.route}
 			tt := ui.NewTester(a.view, 1200, 800)
 			tt.Frame()
 			if entry == "sidebar" {
@@ -324,8 +323,8 @@ func TestUnfavoritePlaylist(t *testing.T) {
 			if got := <-calls; got != (call{id: 20}) {
 				t.Errorf("wrong operation: %+v", got)
 			}
-			if a.route.Page != pageCharts || len(a.history) != 0 || len(a.forward) != 0 {
-				t.Errorf("removed playlist still in navigation: route=%+v, history=%v, forward=%v", a.route, a.history, a.forward)
+			if a.route.Page != pageCharts || len(a.history) != 0 {
+				t.Errorf("removed playlist still in navigation: route=%+v, history=%v", a.route, a.history)
 			}
 			if q := a.pl.Queue(); len(q) != 2 || q[0].ID != 1 || q[1].ID != 2 {
 				t.Errorf("unfavoriting changed the playing queue: %v", q)

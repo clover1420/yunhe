@@ -84,7 +84,6 @@ func (a *app) searchFor(r route) {
 		// the one shown, so Back leaves the search rather than walking
 		// through every query searched before it.
 		a.nowPlaying = false
-		a.forward = nil
 		a.show(r)
 		return
 	}

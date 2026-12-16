@@ -1,0 +1,13 @@
+diff --git a/internal/windows/window.go b/internal/windows/window.go
+index c75fd36..1c1e45c 100644
+--- a/internal/windows/window.go
++++ b/internal/windows/window.go
+@@ -845,7 +845,7 @@ func (w *window) message(m uint32, wp, lp uintptr) (uintptr, bool) {
+ 		}
+ 		return 0, false
+ 	case wmCommand:
+-		if hiword(wp) == thbnClicked && lp == 0 { // a thumbnail toolbar button
++		if hiword(wp) == thbnClicked { // a thumbnail toolbar button; Explorer can supply a nonzero lParam
+ 			if thumbClicked != nil {
+ 				thumbClicked(w, loword(wp))
+ 			}

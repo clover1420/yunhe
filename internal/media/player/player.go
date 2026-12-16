@@ -66,16 +66,17 @@ type Player struct {
 	feeding  bool // the feed is asked
 	awaiting bool // at the queue's end, for what the feed gives
 
-	track      *qqmusic.Track
-	out        *audio.Player
-	stream     stream
-	info       *qqmusic.Stream // what the current track streams
-	fade       fader
-	loading    bool
-	playing    bool // what the listener wants: false while paused
-	err        string
-	gen        int // counts loads, to drop the results of stale ones
-	cancelLoad context.CancelFunc
+	track       *qqmusic.Track
+	out         *audio.Player
+	stream      stream
+	info        *qqmusic.Stream // what the current track streams
+	fade        fader
+	loading     bool
+	playing     bool // what the listener wants: false while paused
+	err         string
+	gen         int    // counts loads, to drop the results of stale ones
+	playRequest uint64 // pending queue selection, independent of the current stream
+	cancelLoad  context.CancelFunc
 
 	lyrics       []lyrics.Line
 	lyricsLoaded bool
@@ -171,7 +172,16 @@ func (p *Player) ended() {
 		p.sync()
 		return
 	}
-	p.Next()
+	// Natural progression leaves a pending album or playlist selection intact.
+	p.advance()
+}
+
+// BeginQueueRequest lets an asynchronous selection check that it is still
+// wanted on the main thread without interrupting the current stream.
+func (p *Player) BeginQueueRequest() func() bool {
+	p.playRequest++
+	request := p.playRequest
+	return func() bool { return request == p.playRequest }
 }
 
 // PlayQueue replaces the queue with tracks and plays the one at start.
@@ -179,6 +189,7 @@ func (p *Player) PlayQueue(tracks []qqmusic.Track, start int) {
 	if len(tracks) == 0 {
 		return
 	}
+	p.playRequest++
 	p.endRadio()
 	start = min(max(start, 0), len(tracks)-1)
 	p.queue = append([]qqmusic.Track(nil), tracks...)
@@ -197,12 +208,23 @@ func (p *Player) PlayQueue(tracks []qqmusic.Track, start int) {
 // PlayNext inserts t after the current track in play order without changing
 // playback. With nothing playing, it queues t for when playback starts.
 func (p *Player) PlayNext(t qqmusic.Track) {
+	p.insertNext(t)
+	p.sync()
+}
+
+// PlayNow starts a track without replacing the current queue or radio.
+func (p *Player) PlayNow(t qqmusic.Track) {
+	p.playRequest++
+	p.insertNext(t)
+	p.load(p.at + 1)
+}
+
+func (p *Player) insertNext(t qqmusic.Track) {
 	i := len(p.queue)
 	p.queue = append(p.queue, t)
 	// A menu can insert while the queue view is being built. Keep its copy
 	// of the old order intact until the next build.
 	p.order = slices.Insert(slices.Clone(p.order), p.at+1, i)
-	p.sync()
 }
 
 // Remove deletes the queue's track i without mutating previously returned
@@ -220,6 +242,9 @@ func (p *Player) Remove(i int) {
 	}
 	if pos < 0 {
 		return
+	}
+	if pos == p.at || len(p.queue) == 1 {
+		p.playRequest++
 	}
 	newQueue := slices.Delete(slices.Clone(p.queue), i, i+1)
 	newOrder := make([]int, 0, len(p.order)-1)
@@ -287,6 +312,7 @@ func (p *Player) RadioFrom(name string, tracks []qqmusic.Track, feed func(got fu
 	if p.track == nil {
 		return
 	}
+	p.playRequest++
 	p.queue, p.order, p.at = []qqmusic.Track{*p.track}, []int{0}, 0
 	p.appendTracks(tracks)
 	p.AttachRadio(name, feed)
@@ -532,6 +558,11 @@ func (p *Player) Next() {
 	if len(p.order) == 0 {
 		return
 	}
+	p.playRequest++
+	p.advance()
+}
+
+func (p *Player) advance() {
 	at := p.at + 1
 	if at >= len(p.order) {
 		if p.feed != nil {
@@ -551,6 +582,7 @@ func (p *Player) Prev() {
 	if len(p.order) == 0 {
 		return
 	}
+	p.playRequest++
 	at := p.at - 1
 	if at < 0 {
 		at = len(p.order) - 1
@@ -562,6 +594,7 @@ func (p *Player) Prev() {
 func (p *Player) Jump(i int) {
 	for k, v := range p.order {
 		if v == i {
+			p.playRequest++
 			p.load(k)
 			return
 		}
@@ -570,6 +603,7 @@ func (p *Player) Jump(i int) {
 
 // TogglePlay pauses, fading out, or plays, fading in.
 func (p *Player) TogglePlay() {
+	p.playRequest++
 	if p.out == nil {
 		switch {
 		case p.loading:

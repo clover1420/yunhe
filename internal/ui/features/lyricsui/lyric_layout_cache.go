@@ -1,6 +1,7 @@
 package lyricsui
 
 import (
+	"strings"
 	"unicode/utf16"
 
 	"github.com/egoist/mygo/ui"
@@ -166,6 +167,30 @@ func retainedLyricWords(c *ui.Context, words []lyrics.Word, font ui.Font, shape 
 func retainedSpacedLyricWords(c *ui.Context, words []lyrics.Word, font ui.Font, shape ui.TextShape, singleLine bool, spacing float32) *lyricWordGeometry {
 	cache := ui.Local(c.Root(), "lyric-word-layouts", func() lyricWordLayoutCache { return lyricWordLayoutCache{} })
 	return cache.get(words, lyricWordLayoutKey{font: font, shape: shape, singleLine: singleLine, spacing: spacing})
+}
+
+// lyricLinesSample joins a few sung lines for script detection.
+func lyricLinesSample(lines []lyrics.Line) string {
+	var b strings.Builder
+	for _, line := range lines {
+		if lyrics.IsCredit(line.Text) {
+			continue
+		}
+		b.WriteString(line.Text)
+		b.WriteByte(' ')
+		if b.Len() > 160 {
+			break
+		}
+	}
+	return b.String()
+}
+
+func lyricFamilySamples(pl interface{ Lyrics() ([]lyrics.Line, bool) }) string {
+	if pl == nil {
+		return ""
+	}
+	lines, _ := pl.Lyrics()
+	return lyricLinesSample(lines)
 }
 
 // Player publishes complete replacement slices. Holding the first line keeps

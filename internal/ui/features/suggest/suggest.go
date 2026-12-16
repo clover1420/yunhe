@@ -262,7 +262,7 @@ func Field(c *ui.Context, d Deps) {
 				for _, sg := range s.Items {
 					option(sg.Key, sg.Kind+"："+sg.Name).Children(func() {
 						ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
-							ui.Text(c, sg.Name).FontSize(13).SingleLine()
+							appui.MusicText(c, sg.Name).FontSize(13).SingleLine()
 							if sg.Detail != "" {
 								ui.Text(c, sg.Detail).FontSize(11.5).TextColor(p.Muted).SingleLine()
 							}

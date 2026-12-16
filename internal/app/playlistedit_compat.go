@@ -50,7 +50,6 @@ func (a *app) playlistTools() playlistedit.Deps {
 			// Leave no way back to its page, and leave it for the page before.
 			gone := func(r route) bool { return r.Page == pagePlaylist && r.ID == id }
 			a.history = slices.DeleteFunc(a.history, gone)
-			a.forward = slices.DeleteFunc(a.forward, gone)
 			if gone(a.route) {
 				r := route{Page: pageHome}
 				if n := len(a.history); n > 0 {

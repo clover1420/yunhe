@@ -14,8 +14,7 @@ import (
 var (
 	white          = theme.Paper
 	notchLyricRest = white.Alpha(0.42)
-	notchLyricSung = white.Alpha(0.96)
-	notchLyricGold = ui.Hex("#ffb224")
+	notchLyricSung = white
 )
 
 // NotchLyric shares the player's real word times and retained text between
@@ -95,7 +94,7 @@ func (layout notchLyricLayout) draw(p *ui.Painter, r ui.Rect, align ui.Align) {
 		p.TextLayoutColors(layout.words.layout, x, y, white, layout.colors)
 		for _, fill := range layout.fills {
 			fill.X, fill.Y = fill.X+x, y
-			p.Clip(fill, 0, func() { p.TextLayout(layout.words.layout, x, y, notchLyricGold) })
+			p.Clip(fill, 0, func() { p.TextLayout(layout.words.layout, x, y, notchLyricSung) })
 		}
 	})
 }

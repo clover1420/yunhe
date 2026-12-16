@@ -180,14 +180,67 @@ func (t *Target) Background(row ui.Element, p theme.Palette, playing, hovered bo
 	row.Background(QuietRowBackground(row, p, playing, hovered))
 }
 
+// glideAxis tracks one coordinate of the hover capsule with a critically
+// damped spring, keeping velocity across retargets so sweeping between rows
+// never stalls or resets.
+type glideAxis struct {
+	pos, vel float64
+}
+
+func (a *glideAxis) set(v float32) {
+	a.pos = float64(v)
+	a.vel = 0
+}
+
+func (a *glideAxis) step(target float32, omega, dt float64) bool {
+	t := float64(target)
+	d0 := a.pos - t
+	if math.Abs(d0) <= glidePosEpsilon && math.Abs(a.vel) <= glideVelEpsilon {
+		a.pos, a.vel = t, 0
+		return false
+	}
+	if dt > 0 {
+		e := math.Exp(-omega * dt)
+		c2 := a.vel + omega*d0
+		d := (d0 + c2*dt) * e
+		v := (a.vel - omega*c2*dt) * e
+		if math.Abs(d) <= glidePosEpsilon && math.Abs(v) <= glideVelEpsilon {
+			a.pos, a.vel = t, 0
+			return false
+		}
+		a.pos, a.vel = t+d, v
+	}
+	return true
+}
+
+const (
+	hoverLeaveGrace = 32 * time.Millisecond
+	glidePosEpsilon = 0.05
+	glideVelEpsilon = 2.0
+)
+
 type glideState struct {
-	shown         bool
-	from, pos, to ui.Rect
-	elapsed       float64
-	alpha, goal   float32
-	clip          ui.Rect
-	hasClip       bool
-	lastPaint     time.Time
+	shown       bool
+	animating   bool
+	wasActive   bool
+	x, y, w, h  glideAxis
+	to          ui.Rect
+	rowRect     ui.Rect
+	alpha, goal float32
+	leaveGrace  float64
+	lastPaint   time.Time
+}
+
+func (st *glideState) setRect(r ui.Rect) {
+	st.x.set(r.X)
+	st.y.set(r.Y)
+	st.w.set(r.W)
+	st.h.set(r.H)
+	st.to, st.rowRect = r, r
+}
+
+func (st *glideState) pos() ui.Rect {
+	return ui.Rect{X: float32(st.x.pos), Y: float32(st.y.pos), W: float32(st.w.pos), H: float32(st.h.pos)}
 }
 
 // Glide gives this build its own capsule target. Virtual list rows write it
@@ -198,81 +251,122 @@ func Glide(c *ui.Context, container ui.Element, fill ui.Color, radius float32, d
 	target := &Target{}
 	bounds := container.LayoutBounds()
 	reduceMotion := c.Preferences().ReduceMotion
+	omega := 6.64 / duration.Seconds()
 	container.Draw(func(p *ui.Painter, r ui.Rect) {
 		now := p.Now()
-		dt := min(0.25, max(0, now.Sub(st.lastPaint).Seconds()))
-		if st.lastPaint.IsZero() {
-			dt = 0
+		dt := 0.0
+		if st.animating && !st.lastPaint.IsZero() {
+			dt = min(0.05, max(0, now.Sub(st.lastPaint).Seconds()))
 		}
 		st.lastPaint = now
 
-		moveDt := dt
-		if target.active || target.anchor {
-			rect := target.rect
-			rect.X -= bounds.X
-			rect.Y -= bounds.Y
-			if !st.shown || target.anchor || reduceMotion || math.Abs(float64(rect.Y-st.pos.Y)) > 4.5*float64(rect.H) {
-				st.pos, st.from, st.to = rect, rect, rect
-			} else if rect != st.to {
-				st.from, st.to, st.elapsed = st.pos, rect, 0
-				moveDt = 0
+		rect := target.rect
+		rect.X -= bounds.X
+		rect.Y -= bounds.Y
+		hasRow := (target.active || target.anchor) && rect.W > 0 && rect.H > 0
+		active := target.active && hasRow
+		anchor := target.anchor && hasRow
+
+		if hasRow {
+			jumpLimit := 7.0 * float64(rect.H)
+			switch {
+			case !st.shown || reduceMotion || math.Abs(float64(rect.Y)-st.y.pos) > jumpLimit:
+				st.setRect(rect)
+			case rect == st.rowRect:
+				// Same row: nothing to retarget.
+			default:
+				st.to, st.rowRect = rect, rect
 			}
 			st.shown = true
-			st.clip, st.hasClip = target.clip, target.hasClip
-			st.clip.X -= bounds.X
-			st.clip.Y -= bounds.Y
 		}
 
+		if active {
+			st.leaveGrace = 0
+			st.wasActive = true
+		} else if anchor || reduceMotion {
+			st.leaveGrace = 0
+			st.wasActive = false
+		} else if st.wasActive {
+			st.wasActive = false
+			if st.alpha > 0 {
+				st.leaveGrace = hoverLeaveGrace.Seconds()
+			}
+		}
+
+		fadeDt := dt
+		if !active && st.leaveGrace > 0 {
+			if dt >= st.leaveGrace {
+				fadeDt = dt - st.leaveGrace
+				st.leaveGrace = 0
+			} else {
+				st.leaveGrace -= dt
+				fadeDt = 0
+			}
+		}
 		wantAlpha := float32(0)
-		if target.active {
+		if active || st.leaveGrace > 0 {
 			wantAlpha = 1
 		}
-		fadeDt := dt
 		if wantAlpha != st.goal {
 			st.goal = wantAlpha
-			fadeDt = min(dt, 1.0/120)
+			if !st.animating && active && st.alpha == 0 {
+				fadeDt = 1.0 / 120
+			}
 		}
-		if target.anchor || reduceMotion {
+		if reduceMotion || (anchor && st.alpha == 0) {
 			st.alpha = wantAlpha
-		} else {
-			st.alpha = wantAlpha + (st.alpha-wantAlpha)*float32(math.Exp(-45*fadeDt))
+		} else if fadeDt > 0 {
+			st.alpha = wantAlpha + (st.alpha-wantAlpha)*float32(math.Exp(-52*fadeDt))
 		}
 		if math.Abs(float64(st.alpha-wantAlpha)) <= 0.005 {
 			st.alpha = wantAlpha
 		}
-		if st.alpha == 0 && !target.active {
-			st.shown = target.anchor
+		if st.alpha == 0 && !active && st.leaveGrace == 0 {
+			st.shown = anchor && hasRow
+			if st.shown {
+				st.setRect(st.to)
+			} else {
+				st.rowRect = ui.Rect{}
+			}
+			st.animating = false
 			return
 		}
 
-		// The critically damped step response reaches 99% at the configured
-		// duration. Start each change at the painted position.
-		if st.pos != st.to {
-			st.elapsed += moveDt
-			t := 6.64 * st.elapsed / duration.Seconds()
-			remaining := float32((1 + t) * math.Exp(-t))
-			st.pos = ui.Rect{
-				X: GlideCoordinate(st.from.X, st.to.X, remaining),
-				Y: GlideCoordinate(st.from.Y, st.to.Y, remaining),
-				W: GlideCoordinate(st.from.W, st.to.W, remaining),
-				H: GlideCoordinate(st.from.H, st.to.H, remaining),
-			}
+		moving := false
+		if st.shown {
+			moving = st.x.step(st.to.X, omega, dt) ||
+				st.y.step(st.to.Y, omega, dt) ||
+				st.w.step(st.to.W, omega, dt) ||
+				st.h.step(st.to.H, omega, dt)
 		}
-		if st.alpha != wantAlpha || st.pos != st.to {
+		needFrame := st.alpha != wantAlpha || st.leaveGrace > 0 || moving
+		st.animating = needFrame
+		if needFrame {
 			p.AnimationFrame()
 		}
-		pill := st.pos
-		pill.X += r.X
-		pill.Y += r.Y
+
+		pill := st.pos()
 		clip := ui.Rect{X: r.X, Y: r.Y + top, W: r.W, H: r.H - top - bottom}
-		if st.hasClip {
-			x, y := max(clip.X, r.X+st.clip.X), max(clip.Y, r.Y+st.clip.Y)
-			right := min(clip.X+clip.W, r.X+st.clip.X+st.clip.W)
-			bottom := min(clip.Y+clip.H, r.Y+st.clip.Y+st.clip.H)
-			clip = ui.Rect{X: x, Y: y, W: right - x, H: bottom - y}
+		if target.hasClip {
+			cx := target.clip
+			x, y := max(clip.X, r.X+cx.X-bounds.X), max(clip.Y, r.Y+cx.Y-bounds.Y)
+			right := min(clip.X+clip.W, r.X+cx.X-bounds.X+cx.W)
+			bottomEdge := min(clip.Y+clip.H, r.Y+cx.Y-bounds.Y+cx.H)
+			clip = ui.Rect{X: x, Y: y, W: right - x, H: bottomEdge - y}
 		}
 		if st.alpha > 0 && clip.W > 0 && clip.H > 0 {
-			p.Clip(clip, 0, func() { p.Fill(pill, fill.Alpha(st.alpha), radius) })
+			color := fill.Alpha(st.alpha)
+			p.Clip(clip, 0, func() {
+				dx, dy := pill.X-st.to.X, pill.Y-st.to.Y
+				if dx != 0 || dy != 0 {
+					base := ui.Rect{X: r.X + st.to.X, Y: r.Y + st.to.Y, W: pill.W, H: pill.H}
+					p.Transform(ui.Translation(dx, dy), 0, 0, func() {
+						p.Fill(base, color, radius)
+					})
+					return
+				}
+				p.Fill(ui.Rect{X: r.X + pill.X, Y: r.Y + pill.Y, W: pill.W, H: pill.H}, color, radius)
+			})
 		}
 	})
 	return target

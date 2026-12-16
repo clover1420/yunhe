@@ -84,6 +84,33 @@ func Fragment(dst vec4, pos vec2) vec4 {
 
 var backdropShader = sync.OnceValue(func() *shader.Shader { return shader.MustCompile(backdropSource) })
 
+var backdropPrecompiled sync.Map // style -> *sync.Once
+
+// PrecompileBackdrop warms the style's GPU shader off the UI thread once the
+// first track is ready, ahead of Now Playing opening.
+func PrecompileBackdrop(style string) {
+	key := style
+	if key != settings.BackdropFlow && key != settings.BackdropFog {
+		key = "cover"
+	}
+	once := &sync.Once{}
+	if v, ok := backdropPrecompiled.LoadOrStore(key, once); ok {
+		once = v.(*sync.Once)
+	}
+	once.Do(func() {
+		go func() {
+			switch key {
+			case settings.BackdropFlow:
+				flowShader()
+			case settings.BackdropFog:
+				fogShader()
+			default:
+				backdropShader()
+			}
+		}()
+	})
+}
+
 const flowSource = `package main
 
 var Time float

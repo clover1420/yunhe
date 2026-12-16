@@ -228,6 +228,7 @@ func (s *desktopLyricViewState) step(track int64, mid string, revision uint64, c
 
 func (d *Desktop) View(c *ui.Context) {
 	c.Root().Background(ui.Transparent)
+	_ = c.WindowHidden()
 	if !d.Settings.DesktopLyrics {
 		return
 	}
@@ -247,9 +248,11 @@ func (d *Desktop) View(c *ui.Context) {
 	content := desktopLyricContent{index: -1}
 	var track int64
 	var mid string
+	var samples string
 	if tr := d.Player.Current(); tr != nil {
 		track, mid = tr.ID, tr.MID
 		lines, loaded := d.Player.Lyrics()
+		samples = lyricLinesSample(lines)
 		content = lyricAt(lines, loaded, d.Player.Position(), d.Settings.DesktopLyricsDoubleLine, d.translationPolicy.get(lines, DesktopTranslation))
 	}
 	position := d.Player.Position()
@@ -264,10 +267,7 @@ func (d *Desktop) View(c *ui.Context) {
 			color = theme.Paper.Mix(accent, 0.45)
 		}
 	}
-	family := d.Settings.LyricsFont
-	if family == "" {
-		family = c.Theme().Font
-	}
+	family := appui.LyricsFamily(d.Settings.LyricsFont, c.Theme().Font, samples)
 	current := desktopLyricsLayoutsWithFont(c, content, position, size, textWidth, color, reveal, family)
 	previous := desktopLyricsLayoutsWithFont(c, state.previous, position, size, textWidth, color, 1, family)
 	height := max(current.height, previous.height)

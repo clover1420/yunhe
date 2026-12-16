@@ -103,8 +103,7 @@ func TestSongShelfNavigationAndRefresh(t *testing.T) {
 	tt.Scroll(1000, 500, 0, 320)
 	tt.Advance(time.Second)
 	tt.Frame()
-	detailY := a.pageState().tracks.Scroll.Y
-	if detailY <= 0 {
+	if a.pageState().tracks.Scroll.Y <= 0 {
 		t.Fatal("detail did not scroll")
 	}
 	if err := tt.Click("返回"); err != nil {
@@ -131,12 +130,8 @@ func TestSongShelfNavigationAndRefresh(t *testing.T) {
 	if !reflect.DeepEqual(a.pl.Queue(), queue) || !reflect.DeepEqual(a.daily, daily) {
 		t.Fatal("refresh changed playback or daily recommendations")
 	}
-	if err := tt.Click("前进"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if a.route != detailRoute || len(a.route.Shelf.Tracks) != 30 || math.Abs(float64(a.pageState().tracks.Scroll.Y-detailY)) > 1 {
-		t.Fatal("refresh replaced the previously opened shelf or its scroll position")
+	if a.pageStates[detailRoute] != nil || len(a.history) != 0 {
+		t.Fatal("popped shelf is still retained")
 	}
 }
 
@@ -423,11 +418,10 @@ func TestSongShelfRefreshFailureAndAccountChange(t *testing.T) {
 	}
 	a.route = route{Page: pageSongShelf, Shelf: snapshot}
 	a.history = []route{{Page: pageHome}, a.route}
-	a.forward = []route{a.route}
 	a.pageState()
 	a.clearSongShelves()
 	a.songShelvesAnswered(d, []qqmusic.SongShelf{{Title: "Old account"}}, nil)
-	if a.songShelves != nil || a.shelfPagers != nil || a.route.Page != pageHome || len(a.history) != 1 || len(a.forward) != 0 || len(a.pageStates) != 0 {
+	if a.songShelves != nil || a.shelfPagers != nil || a.route.Page != pageHome || len(a.history) != 1 || len(a.pageStates) != 0 {
 		t.Fatal("account change retained personal recommendations or their navigation")
 	}
 }

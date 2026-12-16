@@ -17,6 +17,9 @@ import (
 // and real word times as the floating lyrics. It never owns a playback clock.
 func (d *Taskbar) View(c *ui.Context) {
 	c.Root().Background(ui.Transparent)
+	// Subscribe on the initial frame so the first hidden-to-shown transition
+	// is observed before the lyrics canvas mounts.
+	_ = c.WindowHidden()
 	if !d.Settings.TaskbarLyrics || !d.Visible || d.Player.Current() == nil {
 		return
 	}
@@ -36,13 +39,14 @@ func (d *Taskbar) View(c *ui.Context) {
 	state := ui.Local(root, "presentation", func() desktopLyricViewState { return desktopLyricViewState{} })
 	track := d.Player.Current()
 	playing := d.Player.Playing()
-	state.step(track.ID, track.MID, d.Revision, content, position, c.Now(), playing, c.Preferences().ReduceMotion || !playing)
 	var scrolling bool
-	family := d.Settings.LyricsFont
-	if family == "" {
-		family = c.Theme().Font
-	}
-	if content.text != "" && (content.index >= 0 || d.Player.Instrumental()) {
+	family := appui.LyricsFamily(d.Settings.LyricsFont, c.Theme().Font, lyricFamilySamples(d.Player))
+	if content.text == "" || content.index < 0 && !d.Player.Instrumental() {
+		// Loading and prelude frames show nothing. Only scroll from a
+		// visible lyric, so the first line is already in place on arrival.
+		*state = desktopLyricViewState{}
+	} else {
+		state.step(track.ID, track.MID, d.Revision, content, position, c.Now(), playing, c.Preferences().ReduceMotion || !playing)
 		reveal := state.rowReveal(c, content.activeRow, content.secondaryLine.Timed)
 		ink := taskbarLyricInk(d.Dark, d.lyricAccent(d.Dark))
 		layout := makeTaskbarLyricLayoutWithFont(c, content, position, d.Dark, height, reveal, family, ink)
@@ -89,9 +93,10 @@ func (d *Taskbar) View(c *ui.Context) {
 				c.After(next)
 			}
 		}
-	} else if playing {
-		if next := desktopLyricWake(content, position); next > 0 {
-			c.After(next)
+		if playing {
+			if next := desktopLyricWake(content, position); next > 0 {
+				c.After(next)
+			}
 		}
 	}
 }

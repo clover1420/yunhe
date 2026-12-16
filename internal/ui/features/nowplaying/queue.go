@@ -118,7 +118,7 @@ func QueueTracks(c *ui.Context, q QueueDeps, list *ui.ListState, lastAt *int, p 
 				if playing {
 					weight = 700
 				}
-				ui.Text(c, tr.Name).FontSize(14).FontWeight(weight).SingleLine()
+				appui.MusicText(c, tr.Name).FontSize(14).FontWeight(weight).SingleLine()
 				q.ArtistLinks(c, tr, p.Muted, p.Text).FontSize(12.5).SingleLine()
 			})
 			ui.Text(c, appui.Clock(tr.Length())).FontSize(12).FontFeatures("tnum").TextColor(p.Faint)

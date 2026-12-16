@@ -54,6 +54,7 @@ func (a *app) resetPlaylistCacheState() {
 	a.plStale = map[int64]bool{}
 	a.refreshingPl = map[int64]bool{}
 	a.playAfterPl = map[int64]bool{}
+	a.playTokenPl = map[int64]func() bool{}
 	a.loadingPl = map[int64]bool{}
 	a.plErr = map[int64]string{}
 	a.likedCoverAsked = map[int64]bool{}
@@ -204,8 +205,13 @@ func (a *app) loadPlaylist(id int64, thenPlay bool) {
 		if thenPlay {
 			if a.playAfterPl == nil {
 				a.playAfterPl = map[int64]bool{}
+				a.playTokenPl = map[int64]func() bool{}
+			}
+			if a.playTokenPl == nil {
+				a.playTokenPl = map[int64]func() bool{}
 			}
 			a.playAfterPl[id] = true
+			a.playTokenPl[id] = a.pl.BeginQueueRequest()
 		}
 		return
 	}
@@ -214,8 +220,13 @@ func (a *app) loadPlaylist(id int64, thenPlay bool) {
 	if thenPlay {
 		if a.playAfterPl == nil {
 			a.playAfterPl = map[int64]bool{}
+			a.playTokenPl = map[int64]func() bool{}
+		}
+		if a.playTokenPl == nil {
+			a.playTokenPl = map[int64]func() bool{}
 		}
 		a.playAfterPl[id] = true
+		a.playTokenPl[id] = a.pl.BeginQueueRequest()
 	}
 	var cache *player.Cache
 	if a.pl != nil {
@@ -242,7 +253,7 @@ func (a *app) loadPlaylist(id int64, thenPlay bool) {
 						a.setPlaylistStale(id)
 						a.refreshPlaylist(id)
 					}
-					if play {
+					if play && a.playTokenPl[id] != nil && a.playTokenPl[id]() {
 						a.pl.PlayQueue(cachedPl.Tracks, firstPlayable(cachedPl.Tracks))
 					}
 				})
@@ -269,7 +280,7 @@ func (a *app) loadPlaylist(id int64, thenPlay bool) {
 			if cache != nil && len(encoded) > 0 {
 				go cache.KeepPlaylistData(id, encoded)
 			}
-			if play {
+			if play && a.playTokenPl[id] != nil && a.playTokenPl[id]() {
 				a.pl.PlayQueue(pl.Tracks, firstPlayable(pl.Tracks))
 			}
 		})

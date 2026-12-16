@@ -68,7 +68,6 @@ func (a *app) clearSongShelves() {
 	}
 	isShelf := func(r route) bool { return r.Page == pageSongShelf }
 	a.history = slices.DeleteFunc(a.history, isShelf)
-	a.forward = slices.DeleteFunc(a.forward, isShelf)
 	for r := range a.pageStates {
 		if isShelf(r) {
 			delete(a.pageStates, r)

@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"lilt/internal/media/qqmusic"
+	"lilt/internal/ui/features/nowplaying"
 )
 
 const sidebarWidth = 232
@@ -38,6 +39,9 @@ func (a *app) view(c *ui.Context) {
 		// And where nothing has the focus, as once Now Playing covers the
 		// button that had it.
 		c.OnShortcut(0, ui.KeySpace, a.pl.TogglePlay)
+	}
+	if a.pl.Current() != nil {
+		nowplaying.PrecompileBackdrop(a.settings.BackdropStyle)
 	}
 	npOpen, npSettled := a.npState(c)
 	if npOpen || a.pl.Current() == nil {
@@ -101,6 +105,7 @@ func (a *app) view(c *ui.Context) {
 	})
 	a.settingsPanel(c)
 	a.loginDialog(c)
+	a.signOutDialog(c)
 	a.neteaseLoginDialog(c)
 	a.localEditDialog(c)
 	a.playlistNameDialog(c)
@@ -117,9 +122,7 @@ func (a *app) shortcuts(c *ui.Context) {
 	// The side buttons of a mouse, the keys of keyboards that have them
 	// and swipes between pages, and the keys of Music.
 	c.OnShortcut(0, ui.KeyBack, a.back)
-	c.OnShortcut(0, ui.KeyForward, a.goForward)
 	c.OnShortcut(ui.Cmd, ui.KeyBracketLeft, a.back)
-	c.OnShortcut(ui.Cmd, ui.KeyBracketRight, a.goForward)
 	c.OnShortcut(ui.Cmd, ui.KeyF, func() {
 		a.nowPlaying = false
 		a.searchBox.Focus(c)
@@ -135,15 +138,37 @@ func (a *app) shortcuts(c *ui.Context) {
 	}
 }
 
-// go opens a page, remembering the one before for the back button, and
-// closes Now Playing over it, though it is the page open.
+// root is the sidebar page the current drilldown started from.
+func (a *app) root() route {
+	if len(a.history) > 0 {
+		return a.history[0]
+	}
+	return a.route
+}
+
+// switchRoot starts a fresh sidebar visit, dropping the secondary history
+// and the scroll positions of the pages left behind.
+func (a *app) switchRoot(r route) {
+	a.nowPlaying, a.queueOpen = false, false
+	if len(a.history) == 0 && a.route == r {
+		a.show(r)
+		return
+	}
+	a.history = nil
+	clear(a.pageStates)
+	a.pageStates = nil
+	a.show(r)
+}
+
+// open drills into a page, remembering where it came from for the back
+// button, and closes Now Playing over it.
 func (a *app) open(r route) {
 	a.nowPlaying = false
 	a.queueOpen = false
 	if r == a.route {
 		return
 	}
-	a.history, a.forward = append(a.history, a.route), nil
+	a.history = append(a.history, a.route)
 	a.show(r)
 }
 
@@ -161,7 +186,29 @@ func (a *app) show(r route) {
 	if r.Page == pageSearch {
 		a.query, a.searched = r.Query, r
 	}
+	a.prunePageStates()
 	a.load(r)
+}
+
+// prunePageStates drops the scroll positions of pages that can no longer be
+// reached by Back from the current visit.
+func (a *app) prunePageStates() {
+	if len(a.pageStates) == 0 {
+		return
+	}
+	keep := make(map[route]struct{}, 1+len(a.history))
+	keep[a.route] = struct{}{}
+	for _, r := range a.history {
+		keep[r] = struct{}{}
+	}
+	for r := range a.pageStates {
+		if r.Page == pageSearch && a.root().Page == pageSearch && r.Query == a.searched.Query {
+			continue
+		}
+		if _, ok := keep[r]; !ok {
+			delete(a.pageStates, r)
+		}
+	}
 }
 
 // load loads what the page of r shows, unless it has.
@@ -209,22 +256,9 @@ func (a *app) back() {
 	if len(a.history) == 0 {
 		return
 	}
-	a.forward = append(a.forward, a.route)
 	r := a.history[len(a.history)-1]
+	a.history[len(a.history)-1] = route{}
 	a.history = a.history[:len(a.history)-1]
-	a.show(r)
-}
-
-// goForward goes to the page back left, as the forward button of a mouse
-// does.
-func (a *app) goForward() {
-	if len(a.forward) == 0 {
-		return
-	}
-	a.history = append(a.history, a.route)
-	r := a.forward[len(a.forward)-1]
-	a.forward = a.forward[:len(a.forward)-1]
-	a.nowPlaying = false
 	a.show(r)
 }
 
@@ -246,7 +280,6 @@ func (a *app) sidebar(c *ui.Context) {
 		allowHover := scrollHoverAllowed(c, nav, a.navScroll.Y)
 		nav.Children(func() {
 			a.navItem(c, iconHome, "首页", route{Page: pageHome}, allowHover, glide)
-			a.navItem(c, iconDaily, "每日推荐", route{Page: pageDaily}, allowHover, glide)
 			a.navItem(c, iconRadio, "电台", route{Page: pageFM}, allowHover, glide)
 			a.navItem(c, iconCharts, "排行榜", route{Page: pageCharts}, allowHover, glide)
 			a.navItem(c, iconPurchased, "已购音乐", route{Page: pagePurchased, Tab: purchasedAlbums}, allowHover, glide)
@@ -267,7 +300,7 @@ func (a *app) sidebar(c *ui.Context) {
 
 func (a *app) navItem(c *ui.Context, icon *ui.SVG, label string, r route, allowHover bool, glide *hoverGlideTarget) {
 	p := a.pal
-	selected := a.route.Page == r.Page && !a.nowPlaying
+	selected := a.root().Page == r.Page && !a.nowPlaying
 	b := ui.ButtonBase(c.Key(label)).Height(34).PaddingX(9).Gap(10).Radius(8).AlignItems(ui.Center).Justify(ui.Start).FocusRing(false).Label(label)
 	glide.Row(b, selected, allowHover && b.Hovered())
 	fg := a.styleSidebarItem(c, b, selected, allowHover)
@@ -283,7 +316,7 @@ func (a *app) navItem(c *ui.Context, icon *ui.SVG, label string, r route, allowH
 		if r.Page == pageSettings {
 			a.openSettings()
 		} else {
-			a.open(r)
+			a.switchRoot(r)
 		}
 	}
 }
@@ -465,17 +498,10 @@ func (a *app) pageTop(c *ui.Context) {
 	edge := ui.Box(c.Key("top-edge")).Absolute().Top(0).Left(0).Right(0).Height(top).DragWindow().
 		Material(glass.ScrollEdge{Hard: true, Background: a.pal.Bg})
 	edge.Opacity(edgeShown(edge, a.underTop))
-	if len(a.history) > 0 || len(a.forward) > 0 {
+	if len(a.history) > 0 {
 		ui.Row(c).Absolute().Top(0).Left(20).Height(topBar(c)).AlignItems(ui.Center).Children(func() {
-			back := iconButton(c.Key("back"), iconBack, 18, a.pal.Muted, "返回").Disabled(len(a.history) == 0)
-			if len(a.history) == 0 {
-				back.Opacity(0.35)
-			}
-			if back.Clicked() {
+			if iconButton(c.Key("back"), iconBack, 18, a.pal.Muted, "返回").Clicked() {
 				a.back()
-			}
-			if len(a.forward) > 0 && iconButton(c.Key("forward"), iconForward, 18, a.pal.Muted, "前进").Clicked() {
-				a.goForward()
 			}
 		})
 	}
@@ -576,7 +602,15 @@ func (h *homeLoad) answered(a *app, apply func(), err error, catalogue bool) {
 		}
 	}
 	h.pending--
-	a.homeLoading = h.pending > 0
+	a.homeSectionAnswered(h.pending, h.at)
+}
+
+// The midnight timer skips an active load. Catch up once when that batch finishes.
+func (a *app) homeSectionAnswered(pending int, started time.Time) {
+	a.homeLoading = pending > 0
+	if pending == 0 && !started.IsZero() && dailyRenewed(started, time.Now()) {
+		a.loadHome()
+	}
 }
 
 func (a *app) loadHome() {
@@ -613,8 +647,7 @@ func (a *app) loadHome() {
 	}
 }
 
-// freshenHome loads the home page again once NetEase has picked the day's
-// songs anew since it last did: the app may stay open overnight.
+// freshenHome also catches up after the window has been asleep overnight.
 func (a *app) freshenHome() {
 	if !a.homeLoading && !a.homeAt.IsZero() && dailyRenewed(a.homeAt, time.Now()) {
 		a.loadHome()
@@ -624,15 +657,39 @@ func (a *app) freshenHome() {
 // beijing is NetEase's time, without daylight saving.
 var beijing = time.FixedZone("CST", 8*60*60)
 
-// dailyRenewed reports whether NetEase has picked new daily songs between
-// loaded and now. It does at 6:00, Beijing time.
+func beijingMidnight(now time.Time) time.Time {
+	y, m, d := now.In(beijing).Date()
+	return time.Date(y, m, d, 0, 0, 0, 0, beijing)
+}
+
 func dailyRenewed(loaded, now time.Time) bool {
-	b := now.In(beijing)
-	six := time.Date(b.Year(), b.Month(), b.Day(), 6, 0, 0, 0, beijing)
-	if b.Before(six) {
-		six = six.AddDate(0, 0, -1)
+	return loaded.Before(beijingMidnight(now))
+}
+
+// Keep the date with the songs while an overnight refresh is pending or offline.
+func (a *app) dailyCardDate(now time.Time) time.Time {
+	if len(a.daily) > 0 && !a.homeCache.dailyAt.IsZero() {
+		return a.homeCache.dailyAt.In(beijing)
 	}
-	return loaded.Before(six)
+	return now.In(beijing)
+}
+
+// A page left open across midnight receives no navigation or focus event.
+func (a *app) watchDailyRollover() {
+	if a.win == nil && a.postFn == nil {
+		return
+	}
+	now := time.Now()
+	wait := beijingMidnight(now).AddDate(0, 0, 1).Sub(now)
+	if a.dailyRollTimer != nil {
+		a.dailyRollTimer.Stop()
+	}
+	a.dailyRollTimer = time.AfterFunc(wait, func() {
+		a.post(func() {
+			a.watchDailyRollover()
+			a.freshenHome()
+		})
+	})
 }
 
 func firstPlayable(tracks []qqmusic.Track) int {

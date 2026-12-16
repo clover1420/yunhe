@@ -90,7 +90,7 @@ func ArtistCard(c *ui.Context, d Deps, ar *qqmusic.ArtistProfile) {
 			art.Shadow(0, 2, 8, -2, p.CardShade)
 		}
 		art.Children(func() { CoverFill(c, d.Art, p, photo, 400, 999) })
-		ui.Text(c, ar.Name).FontSize(13).FontWeight(500).SingleLine().AlignSelf(ui.Center)
+		appui.MusicText(c, ar.Name).FontSize(13).FontWeight(500).SingleLine().AlignSelf(ui.Center)
 	})
 	if card.Clicked() {
 		d.Open(navigation.Route{Page: navigation.Artist, ID: ar.ID})

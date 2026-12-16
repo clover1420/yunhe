@@ -74,7 +74,6 @@ type app struct {
 
 	route    route
 	history  []route
-	forward  []route   // the pages gone back from, the last first to go to
 	pageDir  int       // the way the page last changed: 1 in, -1 back, 0 across
 	pageIn   bool      // whether the page changed at all, rather than a tab of it
 	splashed bool      // the record has come in, as the app started
@@ -90,6 +89,7 @@ type app struct {
 	songShelves                       *songShelfData
 	shelfPagers                       map[*qqmusic.SongShelf]*songShelfPager
 	login                             loginState
+	signOutOpen                       bool // the sign-out confirmation shows
 	accountRestore                    accountRestoreState
 	accountOpen                       bool           // the dropdown of the account row shows
 	naming                            nameDialog     // the name of a playlist asked for
@@ -138,6 +138,7 @@ type app struct {
 	plGen           map[int64]int
 	plEpoch         int
 	playAfterPl     map[int64]bool
+	playTokenPl     map[int64]func() bool // latest queued selection for async playlist loads
 	loadingPl       map[int64]bool
 	plErr           map[int64]string
 	likedCoverAsked map[int64]bool // liked playlists asked for a first-song cover
@@ -239,9 +240,10 @@ type app struct {
 	cacheMoveDone, cacheMoveTotal int64
 	update                        appUpdate
 
-	restored      bool // playback picked up where it was left
-	sessionWrites session.Writer
-	sessionDue    bool // a save of the session is due
+	dailyRollTimer *time.Timer // wakes the home page at Beijing midnight
+	restored       bool        // playback picked up where it was left
+	sessionWrites  session.Writer
+	sessionDue     bool // a save of the session is due
 }
 
 // post runs fn on the main thread and redraws both windows. Without a

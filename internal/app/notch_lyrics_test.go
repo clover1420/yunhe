@@ -17,12 +17,12 @@ import (
 	"lilt/internal/media/qqmusic"
 )
 
-func notchGoldPixels(img *image.RGBA, area image.Rectangle) int {
+func notchWhitePixels(img *image.RGBA, area image.Rectangle) int {
 	count := 0
 	for y := area.Min.Y; y < area.Max.Y; y++ {
 		for x := area.Min.X; x < area.Max.X; x++ {
 			p := img.RGBAAt(x, y)
-			if int(p.R) > int(p.G)+15 && int(p.G) > int(p.B)+30 {
+			if min(p.R, p.G, p.B) > 200 {
 				count++
 			}
 		}
@@ -59,6 +59,7 @@ func TestNotchWordRefreshOnlyWhenSinging(t *testing.T) {
 			}
 			n, builds := &notch{Deps: a.notchDeps()}, 0
 			tt := ui.NewTester(func(c *ui.Context) {
+				c.Root().Background(ui.Hex("#121212"))
 				builds++
 				n.Lyric(c, a.pl.Current(), ui.Center).Width(200)
 			}, 200, 32)
@@ -72,7 +73,7 @@ func TestNotchWordRefreshOnlyWhenSinging(t *testing.T) {
 			} else if builds != before || !bytes.Equal(pixels, tt.Image().Pix) {
 				t.Fatal("paused, silent or line-timed lyrics kept repainting")
 			}
-			if test.plain && notchGoldPixels(tt.Image(), tt.Image().Bounds()) != 0 {
+			if test.plain && notchWhitePixels(tt.Image(), tt.Image().Bounds()) != 0 {
 				t.Fatal("LRC estimated words must not be shown as precise timing")
 			}
 		})
@@ -89,13 +90,14 @@ func TestNotchLongWordLine(t *testing.T) {
 	a.pl.Seek(5500 * time.Millisecond)
 	n := &notch{Deps: a.notchDeps()}
 	tt := ui.NewTester(func(c *ui.Context) {
+		c.Root().Background(ui.Hex("#121212"))
 		ui.Box(c).Size(150, 32).Children(func() {
 			n.Lyric(c, a.pl.Current(), ui.Start).Absolute().Left(30).Top(8).Width(90)
 		})
 	}, 150, 32)
 	tt.Frame()
 	img := tt.Image()
-	if notchGoldPixels(img, image.Rect(30, 0, 120, 32)) == 0 || notchGoldPixels(img, image.Rect(0, 0, 30, 32))+notchGoldPixels(img, image.Rect(120, 0, 150, 32)) != 0 {
+	if notchWhitePixels(img, image.Rect(30, 0, 120, 32)) == 0 || notchWhitePixels(img, image.Rect(0, 0, 30, 32))+notchWhitePixels(img, image.Rect(120, 0, 150, 32)) != 0 {
 		t.Fatal("long-line progress is either offscreen or escaped the lyric box")
 	}
 	before := append([]byte(nil), img.Pix...)
@@ -128,7 +130,7 @@ func TestNotchWordViews(t *testing.T) {
 				tt.Frame()
 				tt.Advance(time.Second)
 				r, ok := tt.Find(line.Text)
-				if !ok || r.W <= 0 || r.H <= 0 || notchGoldPixels(tt.Image(), image.Rect(int(r.X), int(r.Y), int(r.X+r.W), int(r.Y+r.H))) == 0 {
+				if !ok || r.W <= 0 || r.H <= 0 || notchWhitePixels(tt.Image(), image.Rect(int(r.X), int(r.Y), int(r.X+r.W), int(r.Y+r.H))) == 0 {
 					t.Fatalf("lyric is inaccessible or has no visible word fill: %+v", r)
 				}
 				if dir := os.Getenv("NM_FRAMES"); dir != "" {

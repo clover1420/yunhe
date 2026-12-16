@@ -514,7 +514,7 @@ func (n *Notch) expanded(c *ui.Context, tr *qqmusic.Track, open, left float32) {
 				d.OpenNowPlaying()
 			}
 			ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
-				ui.Text(c, tr.Name).FontSize(15).FontWeight(700).SingleLine()
+				appui.MusicText(c, tr.Name).FontSize(15).FontWeight(700).SingleLine()
 				if !pl.Playing() {
 					d.ArtistLinks(c, tr, white.Alpha(0.55), white).FontSize(12.5).SingleLine()
 				} else if pl.Loading() {

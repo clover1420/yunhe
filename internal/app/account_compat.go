@@ -4,7 +4,9 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"lilt/internal/media/qqmusic"
+	"lilt/internal/ui/base/appui"
 	"lilt/internal/ui/base/skeleton"
+	"lilt/internal/ui/base/theme"
 	accountpkg "lilt/internal/ui/features/account"
 )
 
@@ -173,7 +175,7 @@ func (a *app) accountDeps() accountpkg.Deps {
 		Avatar:    a.avatar,
 		OpenLogin: a.openLogin,
 		OpenUser:  func(id int64) { a.open(route{Page: pageUser, ID: id}) },
-		SignOut:   a.signOut,
+		SignOut:   a.requestSignOut,
 
 		NeteaseName: func() string {
 			if a.neProfile == nil {
@@ -204,10 +206,41 @@ func (a *app) acceptLoginQR(gen int, key string, code *ui.Bitmap, err error) boo
 	return accountpkg.Accept(a.accountDeps(), gen, key, code, err)
 }
 
+func (a *app) requestSignOut() {
+	a.signOutOpen = true
+}
+
 func (a *app) signOut() {
+	a.signOutOpen = false
 	accountpkg.Close(a.accountDeps())
 	qqmusic.Logout()
 	a.signedIn(nil)
+}
+
+// signOutDialog asks before signing out of the current account.
+func (a *app) signOutDialog(c *ui.Context) {
+	if !a.signOutOpen {
+		return
+	}
+	p := a.pal
+	open := true
+	ui.DialogBase(c.Key("sign-out"), &open, func(backdrop, panel ui.Element) {
+		backdrop.Background(theme.Ink.Alpha(0.35))
+		panel.Width(320).Padding(26, 26, 22, 26).Gap(16).AlignItems(ui.Stretch)
+		a.pane(panel, 20, false)
+		ui.Text(c, "退出当前账号？").FontSize(19).FontWeight(700)
+		ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+			if appui.PillButton(c.Key("cancel"), nil, "取消", p.Hover, p.Text).Clicked() {
+				a.signOutOpen = false
+			}
+			if appui.PillButton(c.Key("confirm"), nil, "确认退出", ui.RGBA(255, 59, 48, 1), theme.Paper).Clicked() {
+				a.signOut()
+			}
+		})
+	})
+	if !open {
+		a.signOutOpen = false
+	}
 }
 
 func (a *app) loginDialog(c *ui.Context) {

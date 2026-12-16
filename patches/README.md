@@ -16,6 +16,7 @@
 | `mygo-v0.11.0-render-resource-lifetime.patch` | 在预算压力下跨开关复用闲置遮罩，固定坐标裁剪保留可复用尺寸；D3D11 / GL / Metal 清理退场的临时纹理及离屏层，保留新版视频和上游 D3D11 闲置纹理清理。 |
 | `mygo-v0.11.0-retained-text-colors.patch` | 为保留的 TextLayout 缓存原绘制元数据并增加逐 span 前景色覆盖，外部歌词逐字淡入及重复描边时复用整行 shaping 与静态绘制信息。 |
 | `mygo-v0.11.0-glyph-color-damage.patch` | 字形几何与 atlas 不变时，将单纯前景色变化的重绘区域细化到变化字形；保留原场景、字形顺序与绘制效果。 |
+| `mygo-v0.11.0-windows-taskbar-thumbnail-click.patch` | 不要求任务栏缩略图工具栏按钮消息的 lParam 为零，避免 Explorer 传入非零值时点击无效。 |
 
 v0.11.0 已包含 Windows 合成器与原生 UI 渲染器共享硬件 D3D11 设备的
 [上游 PR #2596](https://github.com/egoist/mygo/pull/2596)，由正式版接替原 `windows-shared-d3d11` 本地补丁。
