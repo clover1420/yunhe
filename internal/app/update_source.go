@@ -75,20 +75,23 @@ func (s *mirroredUpdateSource) Manifest(ctx context.Context, prereleases bool) (
 // manifest is small, and the source that answers it first is the one whose
 // download is likelier to be quick.
 func (s *mirroredUpdateSource) race(ctx context.Context, raw string) (io.ReadCloser, error) {
-	ctx, cancel := context.WithTimeout(ctx, updateRaceWait)
-	defer cancel()
 	type answer struct {
 		body   io.ReadCloser
 		prefix string
+		idx    int
+		cancel context.CancelFunc
 		err    error
 	}
 	prefixes := s.order()
 	ch := make(chan answer, len(prefixes))
-	for _, prefix := range prefixes {
-		go func(prefix string) {
+	cancels := make([]context.CancelFunc, len(prefixes))
+	for i, prefix := range prefixes {
+		reqCtx, cancel := context.WithTimeout(ctx, updateRaceWait)
+		cancels[i] = cancel
+		go func(idx int, prefix string, ctx context.Context, cancel context.CancelFunc) {
 			body, err := s.get(ctx, prefix+raw)
-			ch <- answer{body, prefix, err}
-		}(prefix)
+			ch <- answer{body, prefix, idx, cancel, err}
+		}(i, prefix, reqCtx, cancel)
 	}
 	var firstErr error
 	remaining := len(prefixes)
@@ -96,22 +99,42 @@ func (s *mirroredUpdateSource) race(ctx context.Context, raw string) (io.ReadClo
 		a := <-ch
 		remaining--
 		if a.err == nil {
-			cancel()
-			// The answers after this one are no longer of use; closing
-			// their bodies ends their requests.
+			// Keep the winner's context alive until its body is closed; the
+			// others are cancelled so their requests end at once.
+			for i, cancel := range cancels {
+				if i != a.idx {
+					cancel()
+				}
+			}
 			for i := 0; i < remaining; i++ {
-				if r := <-ch; r.err == nil {
+				r := <-ch
+				r.cancel()
+				if r.err == nil {
 					r.body.Close()
 				}
 			}
 			s.setBest(a.prefix)
-			return a.body, nil
+			return &contextBody{ReadCloser: a.body, cancel: a.cancel}, nil
 		}
+		a.cancel()
 		if firstErr == nil {
 			firstErr = a.err
 		}
 	}
 	return nil, firstErr
+}
+
+// contextBody keeps the request context of a response body alive until the
+// body is closed, so it stays readable after race returns.
+type contextBody struct {
+	io.ReadCloser
+	cancel context.CancelFunc
+}
+
+func (b *contextBody) Close() error {
+	err := b.ReadCloser.Close()
+	b.cancel()
+	return err
 }
 
 // Open downloads url, in ranges at once when the source serves them.
